@@ -1,25 +1,334 @@
-#include "KitchenModel.h"
+#include "KitchenDemo.h"
+
+#include <algorithm>
+#include <cmath>
 #include <iostream>
-#include <string>
-#define REQUIRE(x) do { if (!(x)) {std::cerr << "Failed line " << __LINE__ << ": " #x << '\n'; return 1;} } while(false)
-int main() {
-    using namespace kitchen;
+#include <limits>
+#include <queue>
+#include <stdexcept>
+
+using namespace kitchen;
+
+namespace {
+
+void check(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+bool same(GridPoint a, GridPoint b) { return a.x == b.x && a.y == b.y; }
+GridPoint cell(Position p) { return {static_cast<int>(p.x) / CellSize, static_cast<int>(p.y) / CellSize}; }
+const GridPoint directions[] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+
+bool open(const KitchenWorld& world, GridPoint pos) {
+    if (world.isWall(pos)) return false;
+    for (const auto& station : world.stations()) {
+        if (same(station->config().cell, pos)) return false;
+    }
+    return true;
+}
+
+void move(KitchenWorld& world, int x, int y, float dt) {
+    world.setMovement(x, y);
+    world.update(dt);
+    world.setMovement(0, 0);
+}
+
+void walkTo(KitchenWorld& world, GridPoint destination) {
+    const auto start = cell(world.player().position());
+    const int columns = world.config().columns;
+    const auto index = [=](GridPoint p) { return p.y * columns + p.x; };
+    std::vector<GridPoint> parent(columns * world.config().rows, {-1, -1});
+    std::queue<GridPoint> queue;
+    parent[index(start)] = start;
+    queue.push(start);
+    while (!queue.empty() && parent[index(destination)].x < 0) {
+        const auto current = queue.front();
+        queue.pop();
+        for (const auto dir : directions) {
+            const GridPoint next{current.x + dir.x, current.y + dir.y};
+            if (!open(world, next) || parent[index(next)].x >= 0) continue;
+            parent[index(next)] = current;
+            queue.push(next);
+        }
+    }
+    check(parent[index(destination)].x >= 0, "walkable destination");
+    std::vector<GridPoint> path;
+    for (auto p = destination; !same(p, start); p = parent[index(p)]) path.push_back(p);
+    path.push_back(start);
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        auto p = world.player().position();
+        const float dx = (it->x + 0.5f) * CellSize - p.x;
+        const float dy = (it->y + 0.5f) * CellSize - p.y;
+        if (std::abs(dx) > 0.001f) move(world, dx > 0 ? 1 : -1, 0, std::abs(dx) / MoveSpeed);
+        if (std::abs(dy) > 0.001f) move(world, 0, dy > 0 ? 1 : -1, std::abs(dy) / MoveSpeed);
+        check(same(cell(world.player().position()), *it), "actual navigation along open tiles");
+    }
+}
+
+const Station& station(const KitchenWorld& world, int id) {
+    for (const auto& s : world.stations()) {
+        if (s->config().id == id) return *s;
+    }
+    throw std::runtime_error("missing station " + std::to_string(id));
+}
+
+void approach(KitchenWorld& world, int id) {
+    const auto destination = station(world, id).config().cell;
+    for (const auto dir : directions) {
+        const GridPoint adjacent{destination.x - dir.x, destination.y - dir.y};
+        if (!open(world, adjacent)) continue;
+        walkTo(world, adjacent);
+        move(world, dir.x, dir.y, 0.02f);
+        if (world.target() == &station(world, id)) return;
+    }
+    throw std::runtime_error("cannot face station " + std::to_string(id));
+}
+
+void act(KitchenWorld& world, int id, Hint expected) {
+    approach(world, id);
+    check(world.handleInteract().hint == expected, "unexpected station interaction result");
+}
+
+KitchenWorld kitchen(bool island, KitchenRules rules = demoRules()) {
     KitchenWorld world;
-    world.interact(); REQUIRE(!world.holdingTomato());
-    world.step(0,1); world.step(0,1);
-    REQUIRE(world.x()==3 && world.y()==3);
-    world.interact(); REQUIRE(world.holdingTomato());
-    REQUIRE(std::string(world.interact())=="Hands full.");
-    for(int i=0;i<20;++i) world.step(-1,0);
-    REQUIRE(world.x()==1);
-    GameSession s;
-    PlateData p;
-    p.ingredients.push_back({Ingredient::Lettuce,State::Chopped,true});
-    REQUIRE(s.submitPlate(p)==SubmitResult::InvalidDish && s.score()==0);
-    p.ingredients.push_back({Ingredient::Tomato,State::Raw,false});
-    REQUIRE(s.submitPlate(p)==SubmitResult::InvalidDish && s.hasSaladOrder());
-    p.ingredients[1]={Ingredient::Tomato,State::Chopped,true};
-    REQUIRE(s.submitPlate(p)==SubmitResult::Success && s.score()==60);
-    REQUIRE(s.submitPlate(p)==SubmitResult::NoMatchingOrder && s.score()==60);
-    return 0;
+    world.bindRules(std::move(rules));
+    std::string error;
+    const bool loaded = world.load(demoKitchen(island), error);
+    check(loaded, error.c_str());
+    return world;
+}
+
+void mapsAndMovement() {
+    auto world = kitchen(false);
+    const auto start = world.player().position();
+    move(world, 1, 0, 0.1f);
+    const auto flat = world.player().position();
+    check(std::abs(flat.x - start.x - 18.0f) < 0.01f, "cardinal speed");
+    world.reset();
+    move(world, 1, 1, 0.1f);
+    const auto diagonal = world.player().position();
+    check(std::abs(std::hypot(diagonal.x - start.x, diagonal.y - start.y) - 18) < 0.01f,
+          "diagonal speed is normalized");
+    world.reset();
+    move(world, 0, 1, 10);
+    check(cell(world.player().position()).y == 3, "large update cannot cross the counter");
+    move(world, 1, 1, 0.6f);
+    check(world.player().position().y > 4 * CellSize, "can slide around a counter corner");
+    move(world, 0, 1, 10);
+    check(world.player().position().y <= 8 * CellSize - PlayerRadius, "cannot penetrate top wall");
+    move(world, -1, 0, 10);
+    check(world.player().position().x >= CellSize + PlayerRadius, "cannot penetrate left wall");
+
+    for (const bool island : {false, true}) {
+        auto layout = kitchen(island);
+        for (int id = 1; id <= 10; ++id) approach(layout, id);
+    }
+
+    auto config = demoKitchen(false);
+    std::string error;
+    config.columns = 17;
+    check(!world.load(config, error) && !error.empty(), "invalid dims");
+    config = demoKitchen(false);
+    config.spawn = config.stations[0].cell;
+    check(!world.load(config, error), "blocked spawn");
+    config = demoKitchen(false);
+    config.stations[1].cell = config.stations[0].cell;
+    check(!world.load(config, error), "overlap detection");
+    config.stations[1].cell = {-1, 5};
+    check(!world.load(config, error), "out-of-bounds station");
+    config = demoKitchen(false);
+    config.stations.pop_back();
+    config.stations.pop_back();
+    check(!world.load(config, error), "missing counter");
+    config = demoKitchen(false);
+    config.times.meatHeat = std::numeric_limits<float>::quiet_NaN();
+    check(!world.load(config, error), "invalid processing time");
+
+    config = demoKitchen(false);
+    config.walls = {{7, 3}};
+    check(world.load(config, error), "wall sight-line fixture");
+    move(world, 0, 1, 16.0f / MoveSpeed);
+    check(!world.target(), "target cannot be selected through a wall");
+    config = demoKitchen(false);
+    std::swap(config.stations[8], config.stations[9]);
+    config.stations[8].cell = {6, 3};
+    config.stations[9].cell = {8, 3};
+    check(world.load(config, error) && world.target()->config().id == 9, "equal range uses station ID");
+}
+
+void transferAndProcessing() {
+    auto world = kitchen(false);
+    act(world, 1, Hint::PickedUp);
+    const auto* tomato = world.player().held();
+    act(world, 1, Hint::HandsFull);
+    check(world.player().held() == tomato, "supply does not replace held item");
+    act(world, 9, Hint::Placed);
+    check(station(world, 9).item() == tomato && !world.player().held(), "counter owns the transferred item");
+    act(world, 2, Hint::PickedUp);
+    const auto* lettuce = world.player().held();
+    act(world, 9, Hint::Occupied);
+    check(world.player().held() == lettuce && station(world, 9).item() == tomato, "full counter is atomic");
+    act(world, 5, Hint::UnsupportedItem);
+    act(world, 4, Hint::Placed);
+    world.update(4);
+    check(station(world, 4).process() == Process::Waiting, "chopping requires a separate start");
+    act(world, 4, Hint::Started);
+    world.update(1.0f);
+    check(world.handleInteract().hint == Hint::Busy && station(world, 4).progress() == 0.5f,
+          "interacting does not restart the cut");
+    world.update(0.99f);
+    check(station(world, 4).process() == Process::Chopping, "cut does not finish early");
+    world.update(0.02f);
+    check(world.handleInteract().hint == Hint::PickedUp && world.player().held()->ingredient.wasChopped,
+          "cut completes and preserves history");
+    act(world, 4, Hint::UnsupportedItem);
+    act(world, 8, Hint::Discarded);
+    act(world, 9, Hint::PickedUp);
+    act(world, 8, Hint::Discarded);
+
+    act(world, 3, Hint::PickedUp);
+    act(world, 5, Hint::Started);
+    world.update(4);
+    check(world.handleInteract().hint == Hint::Busy, "cannot remove meat early");
+    world.update(1);
+    check(station(world, 5).process() == Process::Cooked && station(world, 5).progress() == 0.0f,
+          "cooked starts the burn timer");
+    world.update(3);
+    check(station(world, 5).process() == Process::Cooked, "meat remains cooked for four seconds");
+    world.update(1);
+    check(station(world, 5).process() == Process::Burnt, "meat burns");
+    check(world.handleInteract().hint == Hint::PickedUp && station(world, 5).progress() == 0.0f,
+          "removal clears heat state");
+    act(world, 8, Hint::Discarded);
+    act(world, 3, Hint::PickedUp);
+    act(world, 5, Hint::Started);
+    world.update(9);
+    check(station(world, 5).process() == Process::Burnt, "large dt crosses both heating boundaries");
+}
+
+void chop(KitchenWorld& world, int supply, float seconds) {
+    act(world, supply, Hint::PickedUp);
+    act(world, 4, Hint::Placed);
+    act(world, 4, Hint::Started);
+    world.update(seconds);
+    check(world.handleInteract().hint == Hint::PickedUp, "take chopped ingredient");
+}
+
+void serveDemoRecipes() {
+    for (bool island : {false, true}) {
+        auto world = kitchen(island);
+        act(world, 6, Hint::PlateCreated);
+        const int first = island ? 2 : 1;
+        const int second = island ? 1 : 2;
+        chop(world, first, 2);
+        act(world, 6, Hint::Added);
+        chop(world, first, 2);
+        const auto* duplicate = world.player().held();
+        act(world, 6, Hint::IngredientRejected);
+        check(world.player().held() == duplicate && station(world, 6).item()->plate.ingredients.size() == 1,
+              "rejected ingredient does not move");
+        act(world, 8, Hint::Discarded);
+        chop(world, second, 2);
+        act(world, 6, Hint::Added);
+        act(world, 6, Hint::PickedUp);
+        check(world.dishName(world.player().held()->plate) == "Salad", "both salad orders identify");
+        act(world, 6, Hint::Placed);
+        act(world, 6, Hint::PickedUp);
+        act(world, 7, Hint::Submitted);
+        check(!world.player().held(), "successful service consumes the plate");
+    }
+
+    auto world = kitchen(false);
+    act(world, 6, Hint::PlateCreated);
+    act(world, 3, Hint::PickedUp);
+    act(world, 5, Hint::Started);
+    world.update(5);
+    check(world.handleInteract().hint == Hint::PickedUp, "take cooked steak");
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    check(world.dishName(world.player().held()->plate) == "Steak", "direct-cooked meat gives steak");
+    act(world, 7, Hint::Submitted);
+
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 3, 3);
+    act(world, 5, Hint::Started);
+    world.update(5);
+    check(world.handleInteract().hint == Hint::PickedUp && world.player().held()->ingredient.wasChopped,
+          "cooking preserves chopped meat history");
+    act(world, 6, Hint::Added);
+    chop(world, 1, 2);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    check(world.dishName(world.player().held()->plate) == "Tomato & meat", "combined recipe");
+    act(world, 7, Hint::Submitted);
+}
+
+void callbacksAndInput() {
+    int requests = 0;
+    bool accept = false;
+    auto world = kitchen(false);
+    auto rules = demoRules();
+    rules.submit = [&](const PlateData& snapshot) {
+        ++requests;
+        check(snapshot.ingredients.empty(), "serve passes an immutable value snapshot");
+        check(world.handleInteract().hint == Hint::Busy, "serve is guarded against reentry");
+        return accept ? SubmitResult::Success : SubmitResult::NoMatchingOrder;
+    };
+    world.bindRules(std::move(rules));
+    act(world, 6, Hint::PlateCreated);
+    act(world, 6, Hint::PickedUp);
+    approach(world, 7);
+    world.setInteractPressed(true);
+    world.clearInput();
+    world.update(0.1f);
+    check(requests == 0, "clearing input cancels queued interactions");
+    auto held = world.player().held();
+    world.setInteractPressed(true);
+    world.update(0.1f);
+    InteractionResult result;
+    check(world.takeInteraction(result) && result.hint == Hint::NoMatchingOrder &&
+          !result.success && world.player().held() == held, "failed service preserves the plate");
+    world.setInteractPressed(true);
+    world.update(0.1f);
+    check(!world.takeInteraction(result) && requests == 1, "held key cannot resubmit");
+    accept = true;
+    world.setInteractPressed(false);
+    world.setInteractPressed(true);
+    world.update(0.1f);
+    check(requests == 2 && !world.player().held(), "next press serves exactly once");
+    act(world, 3, Hint::PickedUp);
+    act(world, 5, Hint::Started);
+    world.update(1);
+    world.clearInput();
+    const auto progress = station(world, 5).progress();
+    world.update(0);
+    check(station(world, 5).progress() == progress, "without running dt, station time stays frozen");
+    world.reset();
+    check(!station(world, 5).item() && !world.player().held() &&
+          same(cell(world.player().position()), world.config().spawn), "reset clears kitchen state");
+
+    GameSession starter;
+    PlateData salad;
+    salad.ingredients = {{Ingredient::Lettuce, State::Chopped, true}, {Ingredient::Tomato, State::Raw, false}};
+    check(starter.submitPlate(salad) == SubmitResult::InvalidDish && starter.score() == 0, "starter rejects raw salad");
+    salad.ingredients[1] = {Ingredient::Tomato, State::Chopped, true};
+    check(starter.submitPlate(salad) == SubmitResult::Success && starter.score() == 60, "starter accepts salad");
+    check(starter.submitPlate(salad) == SubmitResult::NoMatchingOrder && starter.score() == 60,
+          "starter fixture still prevents double-counting");
+}
+
+} // namespace
+
+int main() {
+    try {
+        mapsAndMovement();
+        transferAndProcessing();
+        serveDemoRecipes();
+        callbacksAndInput();
+        std::cout << "All kitchen acceptance scenarios passed.\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

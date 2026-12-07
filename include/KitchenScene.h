@@ -1,17 +1,25 @@
 #pragma once
-#include "cocos2d.h"
-#include "KitchenModel.h"
+#include "KitchenView.h"
 #include <set>
+
 class KitchenScene : public cocos2d::Scene {
 public:
     CREATE_FUNC(KitchenScene);
     bool init() override;
+    void update(float dt) override;
+    void onExit() override;
+    void clearInput();
 private:
-    void paint();
+    using Key = cocos2d::EventKeyboard::KeyCode;
+    bool loadLayout(bool island);
+    bool windowFocused() const;
+    void press(Key key);
+    void release(Key key);
+
     kitchen::KitchenWorld world_;
-    kitchen::GameSession session_;
-    cocos2d::DrawNode* board_ = nullptr;
-    cocos2d::Label* status_ = nullptr;
-    std::set<cocos2d::EventKeyboard::KeyCode> pressed_;
-    std::string feedback_ = "Press W once, then E to pick up a tomato.";
+    KitchenView* view_ = nullptr;
+    std::set<Key> pressed_;
+    std::string feedback_;
+    bool paused_ = false;
+    bool island_ = false;
 };

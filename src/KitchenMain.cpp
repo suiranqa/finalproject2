@@ -13,7 +13,11 @@ public:
         if (!scene) return false;
         director->runWithScene(scene); return true;
     }
-    void applicationDidEnterBackground() override { cocos2d::Director::getInstance()->stopAnimation(); }
+    void applicationDidEnterBackground() override {
+        auto director = cocos2d::Director::getInstance();
+        if (auto scene = dynamic_cast<KitchenScene*>(director->getRunningScene())) scene->clearInput();
+        director->stopAnimation();
+    }
     void applicationWillEnterForeground() override { cocos2d::Director::getInstance()->startAnimation(); }
 };
 int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int) { KitchenApplication app; return app.run(); }

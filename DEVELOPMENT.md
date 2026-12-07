@@ -1,6 +1,6 @@
 # 限时餐厅初始工程
 
-本次交付对应需求文档的工程起步阶段。演示房间中蓝色圆点为角色，红色格为番茄箱。按一次 W 靠近，按 E 取一份番茄，再按 E 会提示手满。WASD 或方向键每按一次走一格，R 重置。界面用系统英文文字占位，无需额外图片。当前未实现切配、装盘、多订单、倒计时和正式关卡。
+本分支交付成员 A 的厨房操作、地图运行和表现。演示使用代码绘制的角色、工位和食材标记，以及系统字体。当前包含两张需求文档中的联调布局，可完整操作三道菜。
 
 ## Windows 图形版
 
@@ -14,7 +14,7 @@ Get-ChildItem build-game -Recurse -Filter TimedKitchen.exe | Select-Object -Firs
 
 ## 不依赖引擎的逻辑测试
 
-安装 CMake、Ninja 和 C++ 编译器后执行以下命令。测试覆盖阻挡、取料距离、单件手持、沙拉匹配以及防止重复计分。
+安装 CMake、Ninja 和 C++ 编译器后执行以下命令。测试通过公开厨房接口走图、操作工位和验证出餐结果。
 
 ```powershell
 cmake -S . -B build-check -G Ninja -DKITCHEN_BUILD_GAME=OFF
@@ -24,15 +24,27 @@ ctest --output-on-failure
 Pop-Location
 ```
 
-## 两人的下一步
+## 厨房模型与联调接口
 
-| 成员 | 从哪里开始 | 第一个联调结果 |
-| --- | --- | --- |
-| A 厨房 | KitchenWorld 与 KitchenScene，添加生菜箱、切配和装盘 | 玩家能做出含两份切好蔬菜的 PlateData |
-| B 订单 | GameSession，扩展订单卡片与交单反馈 | 出餐口调用 submitPlate，仅成功时清盘，同一盘只加一次分 |
+- [KitchenModel.h](include/KitchenModel.h) 定义 `PlayerController`、`Item`、`Station` 和 `KitchenWorld`。手和工位用独占智能指针转移物品。碰撞和交互使用相同的地图数据。
+- 成员 B 将 `LevelConfig` 的厨房字段转为 `KitchenConfig`，并调用 `KitchenWorld::load(config, error)`。失败时返回可读错误，原来已加载的厨房仍可使用。
+- B 通过 `bindRules` 提供 `canAppend`、`identify` 和 `submit`。出餐口传递只读餐盘快照。只有回调返回 `Success` 才清空手持餐盘。离开会话时解除回调。
+- B 在会话运行时更新订单，再调用 `KitchenWorld::update(dt)`。厨房先推进移动、切配和加热，再处理排队的按键事件。暂停、失焦或退出时调用 `clearInput()`。处理独立交互时也可直接调用 `handleInteract()`。
+- `KitchenScene` 是独立演示入口。正式会话可以组合 `KitchenView` 和 `KitchenWorld`，并替换 [KitchenDemo.cpp](src/KitchenDemo.cpp) 中的联调地图与菜谱回调。
 
-[`include/KitchenModel.h`](include/KitchenModel.h) 是两人共享的数据约定。当前测试使用直接构造的餐盘，图形演示中尚不能制作沙拉。初始提交后分别建立 feature/kitchen 和 feature/orders-flow 分支，第一次合并时从厨房实际交一份沙拉。
+## 操作验收
+
+| 用例 | 厨房侧覆盖 |
+| --- | --- |
+| T01–T03 | 实际走图验证斜向速度、墙角与工位阻挡、隔墙交互、手满取料、占用台面与物品归属。 |
+| T04–T08、T27 | 验证切配启动、禁止提前取出、重复交互、肉 5 秒熟和再 4 秒焦、大步长、取出重置及垃圾桶清理。 |
+| T09、T21 | 在两张图上走到各工位，用两种装料顺序完成沙拉，也验证煎肉和番茄肉拼盘。 |
+| T17、T18、T20、T25、T28 | 验证无游戏时间时加工冻结、清除待处理输入、厨房重开、按住 E 不重复、失败回调保留餐盘。 |
+
+自动验收入口为 `kitchen_acceptance`，代码见 [KitchenChecks.cpp](tests/KitchenChecks.cpp)。联合用例表中记录的是厨房侧结果。正式订单倒计时、关卡结算、第二台电脑打包验收由双方联调确认。
+
+2026-12-07，Codex 在 Windows 上对本分支运行了 MinGW C++11 与 MSVC Win32 Release 验收，两个环境均通过。Cocos2d-x 4.0 图形版生成并启动到窗口，链接时报告 `LNK4098`。项目基线为 `0eeabf0`，本次测试对应此提交中的厨房代码。
 
 ## 来源及贡献记录
 
-本起始工程由 AI 辅助生成，包含本次新增的 C++ 源文件、构建配置与逻辑测试。课程提交时保存本次对话，各成员按后续实际修改记录 Git 提交。图形占位由代码绘制。引擎使用独立安装的 Cocos2d-x，不在本工程中分发。
+起始工程和本分支的厨房实现、构建说明、验收代码由 AI 辅助完成。课程提交时保存本次对话，各成员按实际工作记录 Git 贡献。图形由代码绘制，构建使用独立安装的 Cocos2d-x 4.0。

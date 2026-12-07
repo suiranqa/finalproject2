@@ -1,12 +1,12 @@
 # finalproject2 · 限时餐厅
 
-限时餐厅的 C++ 初始工程。Windows 演示包含可移动角色、障碍和番茄箱。独立的厨房模型还实现了一份沙拉订单的校验与计分。
+限时餐厅的 C++ 厨房演示。可以在两种布局中移动、取料、切配、加热、装盘和出餐。演示使用本地联调规则识别三道菜。厨房模型支持接入成员 B 的菜谱、订单和会话。
 
 ## 工程目录
 
 - `src/` 包含游戏入口、场景和厨房模型的实现。
 - `include/` 包含厨房模型和场景头文件。
-- `tests/` 包含独立的厨房与订单规则测试。
+- `tests/` 包含独立的厨房验收测试。
 - [DEVELOPMENT.md](DEVELOPMENT.md) 记录协作分工、接口和后续开发计划。
 
 ## 构建并验证逻辑
@@ -21,7 +21,7 @@ ctest --output-on-failure
 Pop-Location
 ```
 
-`starter_rules` 检查墙体阻挡、取料距离、单件手持、沙拉匹配和重复计分。
+`kitchen_acceptance` 检查两种布局的工位可达性、移动与碰撞、物品转移、加工时间边界、三道菜闭环和交单回调。
 
 ## 构建 Windows 图形演示
 
@@ -33,4 +33,6 @@ cmake --build build-game --config Release --target TimedKitchen -- /m:1 /nr:fals
 .\build-game\bin\TimedKitchen\Release\TimedKitchen.exe
 ```
 
-WASD 或方向键每次移动一格，E 和面前的番茄箱交互，R 重置。启动后按 W 靠近番茄箱，按 E 取番茄，再按 E 可看到手已满的提示。
+按住 WASD 或方向键移动，按 E 操作有描边的工位。Esc 暂停或继续，R 重开当前厨房，1 和 2 切换布局。工位名称、手持物和加工状态显示在界面上。
+
+制作沙拉时，先在装盘台按 E 生成空盘。取一份番茄，在切配台按 E 放入，再按 E 启动切配。切好后按 E 取出，带到装盘台加料。生菜重复同样步骤。最后空手取走沙拉，带到出餐口按 E。
