@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(TimedKitchen LANGUAGES C CXX)
 option(KITCHEN_BUILD_GAME "Build the Windows Cocos2d-x kitchen demo" ON)
-add_library(kitchen_model src/KitchenModel.cpp src/KitchenStations.cpp src/KitchenDemo.cpp)
+add_library(kitchen_model src/KitchenModel.cpp src/KitchenStations.cpp src/KitchenDemo.cpp src/OrderSystem.cpp)
 target_include_directories(kitchen_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(kitchen_model PUBLIC cxx_std_11)
 include(CTest)

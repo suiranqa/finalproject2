@@ -1,5 +1,6 @@
 #pragma once
 #include "KitchenView.h"
+#include "OrderSystem.h"
 #include <set>
 
 class KitchenScene : public cocos2d::Scene {
@@ -16,7 +17,7 @@ private:
     void press(Key key);
     void release(Key key);
 
-    kitchen::KitchenWorld world_;
+    kitchen::OrderSession session_;
     KitchenView* view_ = nullptr;
     std::set<Key> pressed_;
     std::string feedback_;

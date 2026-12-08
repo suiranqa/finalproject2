@@ -1,5 +1,4 @@
 #include "KitchenScene.h"
-#include "KitchenDemo.h"
 
 using namespace cocos2d;
 
@@ -8,7 +7,6 @@ bool KitchenScene::init() {
     view_ = KitchenView::create();
     if (!view_) return false;
     addChild(view_);
-    world_.bindRules(kitchen::demoRules());
     if (!loadLayout(false)) return false;
 
     auto controls = EventListenerKeyboard::create();
@@ -21,7 +19,9 @@ bool KitchenScene::init() {
 
 bool KitchenScene::loadLayout(bool island) {
     std::string error;
-    if (!world_.load(kitchen::demoKitchen(island), error)) {
+    const std::vector<kitchen::LevelConfig> levels = kitchen::makeDefaultLevels();
+    const std::size_t levelIndex = island ? 1 : 0;
+    if (levelIndex >= levels.size() || !session_.start(levels[levelIndex], error)) {
         feedback_ = error;
         CCLOG("%s", error.c_str());
         return false;
@@ -29,9 +29,9 @@ bool KitchenScene::loadLayout(bool island) {
     clearInput();
     island_ = island;
     paused_ = false;
-    feedback_ = "Collect ingredients, use the workstations, then take a dish to Serve.";
-    view_->configure(world_);
-    view_->render(world_, feedback_, paused_, island_);
+    feedback_ = "Prepare dishes requested by the active orders.";
+    view_->configure(session_.world());
+    view_->render(session_.world(), feedback_, paused_, island_);
     return true;
 }
 
@@ -51,7 +51,8 @@ void KitchenScene::press(Key key) {
     case Key::KEY_2: loadLayout(true); break;
     case Key::KEY_R: loadLayout(island_); break;
     case Key::KEY_E:
-        if (!paused_) world_.setInteractPressed(true);
+        if (!paused_ && session_.state() == kitchen::SessionState::Running)
+            session_.world().setInteractPressed(true);
         break;
     default: break;
     }
@@ -59,7 +60,7 @@ void KitchenScene::press(Key key) {
 
 void KitchenScene::release(Key key) {
     pressed_.erase(key);
-    if (key == Key::KEY_E) world_.setInteractPressed(false);
+    if (key == Key::KEY_E) session_.world().setInteractPressed(false);
 }
 
 void KitchenScene::update(float dt) {
@@ -68,22 +69,42 @@ void KitchenScene::update(float dt) {
         const auto down = [this](Key primary, Key alternative) {
             return pressed_.count(primary) || pressed_.count(alternative);
         };
-        world_.setMovement(down(Key::KEY_D, Key::KEY_RIGHT_ARROW) - down(Key::KEY_A, Key::KEY_LEFT_ARROW),
-                           down(Key::KEY_W, Key::KEY_UP_ARROW) - down(Key::KEY_S, Key::KEY_DOWN_ARROW));
-        world_.update(dt);
+        if (session_.state() == kitchen::SessionState::Running) {
+            session_.world().setMovement(down(Key::KEY_D, Key::KEY_RIGHT_ARROW) - down(Key::KEY_A, Key::KEY_LEFT_ARROW),
+                                         down(Key::KEY_W, Key::KEY_UP_ARROW) - down(Key::KEY_S, Key::KEY_DOWN_ARROW));
+        }
+        session_.update(dt);
         kitchen::InteractionResult result;
-        if (world_.takeInteraction(result)) feedback_ = kitchenHint(result.hint);
+        if (session_.world().takeInteraction(result)) feedback_ = kitchenHint(result.hint);
     }
-    view_->render(world_, feedback_, paused_, island_);
+
+    std::string status = feedback_;
+    if (session_.state() == kitchen::SessionState::Running) {
+        status = "Score " + std::to_string(session_.score()) + "/" +
+                 std::to_string(session_.level().targetScore) + "  Time " +
+                 std::to_string(static_cast<int>(session_.remainingSeconds() + 0.5f)) + "s  Orders:";
+        for (const kitchen::ActiveOrder& order : session_.activeOrders()) {
+            const kitchen::Recipe* recipe = session_.recipes().find(order.recipeId);
+            if (recipe) status += " " + recipe->displayName;
+        }
+        if (!feedback_.empty()) status += "  |  " + feedback_;
+    } else if (session_.state() == kitchen::SessionState::Won) {
+        status = "Level complete!  Score " + std::to_string(session_.score()) +
+                 ". Press R to play again.";
+    } else if (session_.state() == kitchen::SessionState::Lost) {
+        status = "Time is up.  Score " + std::to_string(session_.score()) +
+                 ". Press R to retry.";
+    }
+    view_->render(session_.world(), status, paused_, island_);
 }
 
 void KitchenScene::clearInput() {
     pressed_.clear();
-    world_.clearInput();
+    session_.world().clearInput();
 }
 
 void KitchenScene::onExit() {
     clearInput();
-    world_.bindRules({});
+    session_.stop();
     Scene::onExit();
 }
