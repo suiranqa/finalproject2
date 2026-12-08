@@ -42,11 +42,9 @@ bool KitchenScene::windowFocused() const {
 
 void KitchenScene::press(Key key) {
     if (!windowFocused() || !pressed_.insert(key).second) return;
-    if (paused_ && key != Key::KEY_ESCAPE) return;
     switch (key) {
     case Key::KEY_ESCAPE:
         paused_ = !paused_;
-        world_.setPaused(paused_);
         clearInput();
         break;
     case Key::KEY_1: loadLayout(false); break;
@@ -86,6 +84,6 @@ void KitchenScene::clearInput() {
 
 void KitchenScene::onExit() {
     clearInput();
-    world_.stop();
+    world_.bindRules({});
     Scene::onExit();
 }
