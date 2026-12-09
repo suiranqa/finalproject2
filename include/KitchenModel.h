@@ -122,6 +122,10 @@ public:
     void setMovement(int horizontal, int vertical);
     void setInteractPressed(bool pressed);
     void clearInput();
+    void setPaused(bool paused);
+    // The session supplies only the remaining playable time on the final frame.
+    void finish(float remainingDt = 0.0f);
+    void stop();
     void update(float dt);
     InteractionResult handleInteract();
     bool takeInteraction(InteractionResult& result);
@@ -145,7 +149,9 @@ private:
     std::vector<std::unique_ptr<Station>> stations_;
     std::vector<bool> walls_;
     std::vector<bool> blocked_;
-    bool loaded_ = false;
+    enum class Phase { Empty, Running, Paused, Finished, Stopped };
+    Phase phase_ = Phase::Empty;
+    void advance(float dt);
     bool interacting_ = false;
     bool hasInteraction_ = false;
     InteractionResult lastInteraction_{false, Hint::NoTarget};

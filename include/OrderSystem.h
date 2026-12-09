@@ -53,7 +53,8 @@ public:
                std::string& error);
 
     // Advances each order independently and attempts one spawn per interval.
-    void update(float dt, const RecipeBook& recipes);
+    // stopSpawnsAtEnd prevents a spawn exactly at a level's final timestamp.
+    void update(float dt, const RecipeBook& recipes, bool stopSpawnsAtEnd = false);
 
     // Removes the oldest live matching order. Returns its ID, or 0 if none matches.
     int fulfillOldest(const std::string& recipeId);
@@ -87,7 +88,7 @@ struct LevelConfig {
     std::size_t maxActiveOrders = 3;
 };
 
-enum class SessionState { NotStarted, Running, Won, Lost };
+enum class SessionState { NotStarted, Running, Paused, Finished };
 
 // Connects the recipe/order rules to the kitchen model. The renderer can keep
 // using world() while the session owns level timing, score, and live orders.
@@ -95,6 +96,8 @@ class OrderSession {
 public:
     bool start(const LevelConfig& level, std::string& error);
     void stop();
+    void pause();
+    void resume();
     void update(float dt);
 
     KitchenWorld& world() { return world_; }
@@ -104,6 +107,7 @@ public:
     const std::vector<ActiveOrder>& activeOrders() const { return orders_.activeOrders(); }
     int expiredOrderCount() const { return orders_.expiredCount(); }
     int score() const { return score_; }
+    bool reachedTarget() const { return score_ >= level_.targetScore; }
     float remainingSeconds() const { return remainingSeconds_; }
     SessionState state() const { return state_; }
 

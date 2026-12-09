@@ -263,6 +263,89 @@ void serveDemoRecipes() {
     act(world, 7, Hint::Submitted);
 }
 
+void lifecycleChecks() {
+    KitchenWorld world;
+    std::string error;
+    InteractionResult result;
+    int calls = 0;
+    for (int i = 0; i < 10; ++i) {
+        auto config = demoKitchen(i % 2 != 0);
+        config.times.meatHeat = 30;
+        check(world.load(config, error), "switch layout");
+        check(!world.player().held() && !world.takeInteraction(result) &&
+              same(cell(world.player().position()), config.spawn), "fresh layout");
+        auto rules = demoRules();
+        rules.submit = [&](const PlateData&) { ++calls; return SubmitResult::Success; };
+        world.bindRules(std::move(rules));
+        act(world, 3, Hint::PickedUp);
+        act(world, 5, Hint::Started);
+        act(world, 1, Hint::PickedUp);
+        act(world, 4, Hint::Placed);
+        act(world, 4, Hint::Started);
+        world.update(0.5f);
+        const auto heat = station(world, 5).progress();
+        const auto cut = station(world, 4).progress();
+        const auto pos = world.player().position();
+        check(heat > 0 && heat < 1 && cut > 0 && cut < 1, "both stations active");
+        world.setMovement(1, 0);
+        world.setInteractPressed(true);
+        world.setPaused(true);
+        world.setPaused(true);
+        world.setMovement(0, -1);
+        world.setInteractPressed(true);
+        world.update(10);
+        check(world.handleInteract().hint == Hint::NotRunning &&
+              station(world, 4).progress() == cut && station(world, 5).progress() == heat,
+              "pause freezes both processes and blocks direct interaction");
+        world.setPaused(false);
+        world.update(0.1f);
+        check(!world.takeInteraction(result) && world.player().position().x == pos.x &&
+              world.player().position().y == pos.y && station(world, 4).progress() > cut &&
+              station(world, 5).progress() > heat, "resume with no stale input");
+        world.reset();
+        check(!station(world, 4).item() && !station(world, 5).item(), "restart clears both stations");
+        act(world, 6, Hint::PlateCreated);
+        act(world, 6, Hint::PickedUp);
+        approach(world, 7);
+        world.setInteractPressed(true);
+        world.clearInput();
+        world.update(0.1f);
+        check(calls == i, "focus loss cancels pending service");
+        world.setInteractPressed(true);
+        world.finish(0.05f);
+        world.setPaused(false);
+        world.update(10);
+        check(world.player().held() && calls == i && !world.takeInteraction(result) &&
+              world.handleInteract().hint == Hint::NotRunning, "no service on last frame or after");
+        world.reset();
+        act(world, 6, Hint::PlateCreated);
+        act(world, 6, Hint::PickedUp);
+        act(world, 7, Hint::Submitted);
+        check(calls == i + 1, "one service after restart");
+        world.stop();
+        world.stop();
+        world.reset();
+        act(world, 6, Hint::PlateCreated);
+        act(world, 6, Hint::PickedUp);
+        act(world, 7, Hint::SubmissionUnavailable);
+        check(calls == i + 1, "exit disconnects old session");
+    }
+    auto hot = kitchen(false);
+    act(hot, 3, Hint::PickedUp);
+    act(hot, 5, Hint::Started);
+    hot.update(8.75f);
+    hot.setPaused(true);
+    hot.update(10);
+    check(station(hot, 5).process() == Process::Cooked, "burn timer frozen");
+    hot.setPaused(false);
+    hot.finish(0.125f);
+    const auto finalProgress = station(hot, 5).progress();
+    hot.finish(1);
+    hot.update(1);
+    check(std::abs(finalProgress - 3.875f / 4) < 0.0001f &&
+          station(hot, 5).progress() == finalProgress, "last partial frame advances only once");
+}
+
 void callbacksAndInput() {
     int requests = 0;
     bool accept = false;
@@ -325,6 +408,7 @@ int main() {
         transferAndProcessing();
         serveDemoRecipes();
         callbacksAndInput();
+        lifecycleChecks();
         std::cout << "All kitchen acceptance scenarios passed.\n";
         return 0;
     } catch (const std::exception& error) {

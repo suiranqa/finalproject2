@@ -117,14 +117,14 @@ bool KitchenWorld::load(const KitchenConfig& config, std::string& error) {
     walls_ = std::move(walls);
     blocked_ = std::move(occupied);
     stations_ = std::move(stations);
-    loaded_ = true;
+    phase_ = Phase::Running;
     hasInteraction_ = false;
     error.clear();
     return true;
 }
 
 void KitchenWorld::reset() {
-    if (!loaded_ || interacting_) return;
+    if (phase_ == Phase::Empty || interacting_) return;
     std::string error;
     load(config_, error);
 }
@@ -134,26 +134,53 @@ void KitchenWorld::bindRules(KitchenRules rules) {
 }
 
 void KitchenWorld::setMovement(int horizontal, int vertical) {
+    if (phase_ != Phase::Running) return;
     player_.horizontal_ = (horizontal > 0) - (horizontal < 0);
     player_.vertical_ = (vertical > 0) - (vertical < 0);
 }
 
 void KitchenWorld::setInteractPressed(bool pressed) {
+    if (phase_ != Phase::Running) return;
     if (pressed && !player_.interactPressed_) player_.pendingInteract_ = true;
     player_.interactPressed_ = pressed;
 }
 
 void KitchenWorld::clearInput() {
-    setMovement(0, 0);
+    player_.horizontal_ = player_.vertical_ = 0;
     player_.interactPressed_ = false;
     player_.pendingInteract_ = false;
     hasInteraction_ = false;
 }
 
-void KitchenWorld::update(float dt) {
-    if (!loaded_ || interacting_ || !positive(dt)) return;
+void KitchenWorld::setPaused(bool paused) {
+    if (interacting_ || phase_ != (paused ? Phase::Running : Phase::Paused)) return;
+    clearInput();
+    phase_ = paused ? Phase::Paused : Phase::Running;
+}
+
+void KitchenWorld::advance(float dt) {
     move(dt);
     for (const auto& station : stations_) station->update(dt);
+}
+
+void KitchenWorld::finish(float remainingDt) {
+    if (interacting_ || phase_ != Phase::Running) return;
+    // Advance the final fraction of a second without dispatching a queued E.
+    if (positive(remainingDt)) advance(remainingDt);
+    clearInput();
+    phase_ = Phase::Finished;
+}
+
+void KitchenWorld::stop() {
+    if (interacting_) return;
+    clearInput();
+    rules_ = {};
+    if (phase_ != Phase::Empty) phase_ = Phase::Stopped;
+}
+
+void KitchenWorld::update(float dt) {
+    if (phase_ != Phase::Running || interacting_ || !positive(dt)) return;
+    advance(dt);
     if (player_.pendingInteract_) {
         player_.pendingInteract_ = false;
         lastInteraction_ = handleInteract();
@@ -170,6 +197,7 @@ bool KitchenWorld::takeInteraction(InteractionResult& result) {
 
 InteractionResult KitchenWorld::handleInteract() {
     if (interacting_) return {false, Hint::Busy};
+    if (phase_ != Phase::Running) return {false, Hint::NotRunning};
     auto station = findTarget();
     if (!station) return {false, Hint::NoTarget};
     struct Guard {
@@ -185,11 +213,11 @@ std::string KitchenWorld::dishName(const PlateData& plate) const {
 }
 
 bool KitchenWorld::isWall(GridPoint cell) const {
-    return !loaded_ || !inside(cell, config_) || walls_[index(cell, config_.columns)];
+    return phase_ == Phase::Empty || !inside(cell, config_) || walls_[index(cell, config_.columns)];
 }
 
 bool KitchenWorld::blocked(GridPoint cell) const {
-    return !loaded_ || !inside(cell, config_) || blocked_[index(cell, config_.columns)];
+    return phase_ == Phase::Empty || !inside(cell, config_) || blocked_[index(cell, config_.columns)];
 }
 
 bool KitchenWorld::collides(Position position) const {

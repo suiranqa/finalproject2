@@ -44,7 +44,9 @@ void KitchenScene::press(Key key) {
     if (!windowFocused() || !pressed_.insert(key).second) return;
     switch (key) {
     case Key::KEY_ESCAPE:
-        paused_ = !paused_;
+        if (paused_) session_.resume();
+        else session_.pause();
+        paused_ = session_.state() == kitchen::SessionState::Paused;
         clearInput();
         break;
     case Key::KEY_1: loadLayout(false); break;
@@ -88,12 +90,10 @@ void KitchenScene::update(float dt) {
             if (recipe) status += " " + recipe->displayName;
         }
         if (!feedback_.empty()) status += "  |  " + feedback_;
-    } else if (session_.state() == kitchen::SessionState::Won) {
-        status = "Level complete!  Score " + std::to_string(session_.score()) +
-                 ". Press R to play again.";
-    } else if (session_.state() == kitchen::SessionState::Lost) {
-        status = "Time is up.  Score " + std::to_string(session_.score()) +
-                 ". Press R to retry.";
+    } else if (session_.state() == kitchen::SessionState::Finished) {
+        status = std::string("Time is up.  ") +
+                 (session_.reachedTarget() ? "Target reached.  " : "Target not reached.  ") +
+                 "Score " + std::to_string(session_.score()) + ". Press R to retry.";
     }
     view_->render(session_.world(), status, paused_, island_);
 }

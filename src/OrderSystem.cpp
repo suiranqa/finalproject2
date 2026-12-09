@@ -232,7 +232,7 @@ void OrderManager::trySpawn(const RecipeBook& recipes) {
     sequencePosition_ = (sequencePosition_ + 1) % repeatingSequence_.size();
 }
 
-void OrderManager::update(float dt, const RecipeBook& recipes) {
+void OrderManager::update(float dt, const RecipeBook& recipes, bool stopSpawnsAtEnd) {
     float timeLeft = std::max(0.0f, dt);
     if (repeatingSequence_.empty()) {
         for (ActiveOrder& order : activeOrders_) {
@@ -251,7 +251,7 @@ void OrderManager::update(float dt, const RecipeBook& recipes) {
         if (step <= kTimeEpsilon) {
             removeExpired();
             if (untilNextSpawn_ <= kTimeEpsilon) {
-                trySpawn(recipes);
+                if (!(stopSpawnsAtEnd && timeLeft <= kTimeEpsilon)) trySpawn(recipes);
                 untilNextSpawn_ = spawnInterval_;
                 continue;
             }
@@ -267,7 +267,7 @@ void OrderManager::update(float dt, const RecipeBook& recipes) {
         // At a shared event time, expire orders before attempting to spawn.
         removeExpired();
         if (untilNextSpawn_ <= kTimeEpsilon) {
-            trySpawn(recipes);
+            if (!(stopSpawnsAtEnd && timeLeft <= kTimeEpsilon)) trySpawn(recipes);
             untilNextSpawn_ = spawnInterval_;
         }
     }
@@ -331,8 +331,20 @@ bool OrderSession::start(const LevelConfig& level, std::string& error) {
 }
 
 void OrderSession::stop() {
-    world_.bindRules({});
+    world_.stop();
     state_ = SessionState::NotStarted;
+}
+
+void OrderSession::pause() {
+    if (state_ != SessionState::Running) return;
+    world_.setPaused(true);
+    state_ = SessionState::Paused;
+}
+
+void OrderSession::resume() {
+    if (state_ != SessionState::Paused) return;
+    world_.setPaused(false);
+    state_ = SessionState::Running;
 }
 
 void OrderSession::update(float dt) {
@@ -340,16 +352,22 @@ void OrderSession::update(float dt) {
         return;
     }
 
-    const float elapsed = std::max(0.0f, dt);
-    orders_.update(elapsed, recipes_);
-    world_.update(elapsed);
+    const float frameTime = std::max(0.0f, dt);
+    if (frameTime <= kTimeEpsilon) return;
+
+    const bool reachesLevelEnd = frameTime >= remainingSeconds_;
+    const float elapsed = std::min(frameTime, remainingSeconds_);
+    orders_.update(elapsed, recipes_, reachesLevelEnd);
     remainingSeconds_ = std::max(0.0f, remainingSeconds_ - elapsed);
 
-    if (score_ >= level_.targetScore) {
-        state_ = SessionState::Won;
-    } else if (remainingSeconds_ <= kTimeEpsilon) {
-        state_ = SessionState::Lost;
+    if (reachesLevelEnd) {
+        // Advance only the playable part of this frame and discard queued input.
+        world_.finish(elapsed);
+        state_ = SessionState::Finished;
+        return;
     }
+
+    world_.update(elapsed);
 }
 
 SubmitResult OrderSession::submit(const PlateData& plate) {
@@ -373,9 +391,6 @@ SubmitResult OrderSession::submit(const PlateData& plate) {
         return SubmitResult::InvalidDish;
     }
     score_ += recipe->score;
-    if (score_ >= level_.targetScore) {
-        state_ = SessionState::Won;
-    }
     return SubmitResult::Success;
 }
 
