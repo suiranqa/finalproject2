@@ -1,4 +1,5 @@
 #include "KitchenDemo.h"
+#include "OrderSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -400,6 +401,46 @@ void callbacksAndInput() {
           "starter fixture still prevents double-counting");
 }
 
+void orderSessionFlow() {
+    auto levels = makeDefaultLevels();
+    LevelConfig level = levels.front();
+    level.durationSeconds = 20.0f;
+    level.targetScore = 60;
+    OrderSession session;
+    std::string error;
+    check(session.start(level, error), error.c_str());
+
+    KitchenWorld& world = session.world();
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 1, 2.0f);
+    act(world, 6, Hint::Added);
+    chop(world, 2, 2.0f);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    act(world, 7, Hint::Submitted);
+    check(session.score() == 60 && session.successfulOrderCount() == 1 && session.reachedTarget(),
+          "order session scores and counts one fulfilled order");
+    check(session.state() == SessionState::Running, "reaching target does not end the shift");
+
+    session.update(1.0f);
+    const float beforePause = session.remainingSeconds();
+    session.pause();
+    session.update(5.0f);
+    check(session.state() == SessionState::Paused && session.remainingSeconds() == beforePause,
+          "paused order session freezes level time");
+    session.resume();
+    session.update(session.remainingSeconds());
+    check(session.state() == SessionState::Finished && session.reachedTarget(),
+          "order session finishes only when its timer expires");
+
+    check(session.start(level, error), error.c_str());
+    check(session.score() == 0 && session.successfulOrderCount() == 0 &&
+          session.remainingSeconds() == level.durationSeconds &&
+          session.state() == SessionState::Running && session.activeOrders().size() == level.initialOrders.size(),
+          "starting the level again resets order, score, and time");
+    session.stop();
+}
+
 } // namespace
 
 int main() {
@@ -409,6 +450,7 @@ int main() {
         serveDemoRecipes();
         callbacksAndInput();
         lifecycleChecks();
+        orderSessionFlow();
         std::cout << "All kitchen acceptance scenarios passed.\n";
         return 0;
     } catch (const std::exception& error) {

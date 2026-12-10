@@ -52,21 +52,21 @@ KitchenConfig makeIslandKitchen() {
 
 RecipeBook::RecipeBook() {
     recipes_.push_back({
-        "salad", "Tomato and lettuce salad",
+        "salad", "番茄生菜沙拉",
         {{Ingredient::Tomato, State::Chopped, true},
          {Ingredient::Lettuce, State::Chopped, true}},
-        60, 60.0f, "Chop one tomato and one lettuce."
+        60, 60.0f, "番茄和生菜分别切碎后装盘。"
     });
     recipes_.push_back({
-        "steak", "Steak",
+        "steak", "煎牛排",
         {{Ingredient::Meat, State::Cooked, false}},
-        50, 55.0f, "Cook one unchopped piece of meat."
+        50, 55.0f, "未切配的牛肉直接加热至熟。"
     });
     recipes_.push_back({
-        "tomato_meat", "Tomato and meat platter",
+        "tomato_meat", "番茄牛肉拼盘",
         {{Ingredient::Tomato, State::Chopped, true},
          {Ingredient::Meat, State::Cooked, true}},
-        90, 80.0f, "Chop the tomato; chop and then cook the meat."
+        90, 80.0f, "番茄切碎；牛肉先切配再加热。"
     });
 }
 
@@ -323,6 +323,7 @@ bool OrderSession::start(const LevelConfig& level, std::string& error) {
     level_ = level;
     orders_ = newOrders;
     score_ = 0;
+    successfulOrderCount_ = 0;
     remainingSeconds_ = level.durationSeconds;
     state_ = SessionState::Running;
     world_.bindRules(makeRules());
@@ -391,6 +392,7 @@ SubmitResult OrderSession::submit(const PlateData& plate) {
         return SubmitResult::InvalidDish;
     }
     score_ += recipe->score;
+    ++successfulOrderCount_;
     return SubmitResult::Success;
 }
 
@@ -399,7 +401,7 @@ std::vector<LevelConfig> makeDefaultLevels() {
 
     LevelConfig home;
     home.id = "home_kitchen";
-    home.name = "Home Kitchen";
+    home.name = "家用厨房";
     home.kitchen = makeHomeKitchen();
     home.durationSeconds = 180.0f;
     home.targetScore = 240;
@@ -411,7 +413,7 @@ std::vector<LevelConfig> makeDefaultLevels() {
 
     LevelConfig island;
     island.id = "island_kitchen";
-    island.name = "Island Kitchen";
+    island.name = "岛屿厨房";
     island.kitchen = makeIslandKitchen();
     island.durationSeconds = 210.0f;
     island.targetScore = 330;

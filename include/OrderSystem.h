@@ -106,6 +106,7 @@ public:
     const RecipeBook& recipes() const { return recipes_; }
     const std::vector<ActiveOrder>& activeOrders() const { return orders_.activeOrders(); }
     int expiredOrderCount() const { return orders_.expiredCount(); }
+    int successfulOrderCount() const { return successfulOrderCount_; }
     int score() const { return score_; }
     bool reachedTarget() const { return score_ >= level_.targetScore; }
     float remainingSeconds() const { return remainingSeconds_; }
@@ -120,6 +121,7 @@ private:
     OrderManager orders_;
     LevelConfig level_;
     int score_ = 0;
+    int successfulOrderCount_ = 0;
     float remainingSeconds_ = 0.0f;
     SessionState state_ = SessionState::NotStarted;
 };
