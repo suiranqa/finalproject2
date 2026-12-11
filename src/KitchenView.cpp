@@ -5,7 +5,8 @@ using namespace kitchen;
 
 namespace {
 
-const Vec2 Origin(128, 32);
+const Vec2 Origin(128, 52);
+const float OrderCardWidth = 288.0f;
 const Color4F Background(0.98f, 0.91f, 0.76f, 1);
 const Color4F Wall(0.48f, 0.25f, 0.15f, 1);
 const Color4F Highlight(1.0f, 0.83f, 0.25f, 1);
@@ -140,14 +141,14 @@ bool KitchenView::init() {
     addChild(board_);
     title_ = label(*this, 19, Vec2(25, 694), true);
     status_ = label(*this, 13, Vec2(25, 660), true);
-    hands_ = label(*this, 17, Vec2(128, 18), true);
-    label(*this, 13, Vec2(128, 41), true)->setString(
+    hands_ = label(*this, 17, Vec2(Origin.x + 10, 15), true);
+    label(*this, 16, Vec2(Origin.x + 10, 36), true)->setString(
         "WASD / 方向键 移动     E 交互     Esc 暂停     R 重开");
     handIcon_ = label(*this, 13, Vec2::ZERO);
     for (int i = 0; i < 3; ++i) {
         OrderLabels card;
         card.title = label(*this, 18, Vec2::ZERO, true);
-        card.requirements = multilineLabel(*this, 14, Vec2::ZERO, Size(273, 30));
+        card.requirements = multilineLabel(*this, 14, Vec2::ZERO, Size(OrderCardWidth - 20, 30));
         card.timer = label(*this, 15, Vec2::ZERO, true);
         orderLabels_.push_back(card);
     }
@@ -185,6 +186,11 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
         }
     }
 
+    const Vec2 footerMin(Origin.x, 3);
+    const Vec2 footerMax(Origin.x + world.config().columns * CellSize, Origin.y - 4);
+    board_->drawSolidRect(footerMin, footerMax, Color4F(1.0f, 0.97f, 0.88f, 1));
+    board_->drawRect(footerMin, footerMax, Color4F(0.78f, 0.45f, 0.23f, 1));
+
     // HUD header and up to three independent live-order cards.
     board_->drawSolidRect(Vec2(14, 640), Vec2(245, 711), Color4F(1.0f, 0.97f, 0.88f, 0.98f));
     board_->drawRect(Vec2(14, 640), Vec2(245, 711), Color4F(0.78f, 0.45f, 0.23f, 1));
@@ -195,7 +201,6 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
     if (seconds <= 20) status_->setTextColor(Color4B(188, 52, 36, 255));
     else status_->setTextColor(Ink);
 
-    const float cardWidth = 300.0f;
     const float cardGap = 12.0f;
     const float firstX = 266.0f;
     const float cardBottom = 640.0f;
@@ -207,11 +212,11 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
         labels.timer->setVisible(visible);
         if (!visible) continue;
         const KitchenHudOrder& order = hud.orders[i];
-        const float left = firstX + static_cast<float>(i) * (cardWidth + cardGap);
+        const float left = firstX + static_cast<float>(i) * (OrderCardWidth + cardGap);
         const bool urgent = order.remaining < 10.0f;
         const Color4F cardColor = urgent ? Color4F(1.0f, 0.82f, 0.72f, 1) : Color4F(1.0f, 0.97f, 0.88f, 1);
-        board_->drawSolidRect(Vec2(left, cardBottom), Vec2(left + cardWidth, 711), cardColor);
-        board_->drawRect(Vec2(left, cardBottom), Vec2(left + cardWidth, 711),
+        board_->drawSolidRect(Vec2(left, cardBottom), Vec2(left + OrderCardWidth, 711), cardColor);
+        board_->drawRect(Vec2(left, cardBottom), Vec2(left + OrderCardWidth, 711),
                          urgent ? Color4F(0.86f, 0.16f, 0.12f, 1) : Color4F(0.78f, 0.45f, 0.23f, 1));
         labels.title->setPosition(left + 10, 696);
         labels.requirements->setPosition(left + 10, 672);
