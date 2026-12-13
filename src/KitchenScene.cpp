@@ -32,6 +32,7 @@ std::string requirementText(const kitchen::Recipe& recipe) {
         switch (item.state) {
         case kitchen::State::Raw: ingredients += "生"; break;
         case kitchen::State::Chopped: ingredients += "切碎"; break;
+        case kitchen::State::Pureed: ingredients += "先切配，再搅拌"; break;
         case kitchen::State::Cooked: ingredients += "加热至熟"; break;
         case kitchen::State::Burnt: ingredients += "烧焦"; break;
         }

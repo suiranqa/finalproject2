@@ -65,7 +65,7 @@ bool KitchenWorld::load(const KitchenConfig& config, std::string& error) {
         return invalid(error, "Kitchen dimensions must fit the 16 x 9 board.");
     const auto& times = config.times;
     if (!positive(times.tomatoChop) || !positive(times.lettuceChop) || !positive(times.meatChop) ||
-        !positive(times.meatHeat) || !positive(times.meatBurn))
+        !positive(times.meatHeat) || !positive(times.meatBurn) || !positive(times.tomatoBlend))
         return invalid(error, "Processing times must be finite and positive.");
 
     std::vector<bool> walls(config.columns * config.rows);

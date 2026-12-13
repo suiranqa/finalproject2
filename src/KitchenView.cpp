@@ -48,9 +48,15 @@ const char* ingredientName(Ingredient type) {
     return "?";
 }
 
-char ingredientIcon(const IngredientData& ingredient) {
-    if (ingredient.state == State::Burnt) return 'X';
-    return ingredientName(ingredient.type)[0];
+const char* ingredientIcon(const IngredientData& ingredient) {
+    if (ingredient.state == State::Burnt) return "X";
+    if (ingredient.state == State::Pureed) return "泥";
+    switch (ingredient.type) {
+    case Ingredient::Tomato: return "番";
+    case Ingredient::Lettuce: return "菜";
+    case Ingredient::Meat: return "肉";
+    }
+    return "?";
 }
 
 const char* stateName(State state) {
@@ -58,13 +64,14 @@ const char* stateName(State state) {
     case State::Raw: return "生";
     case State::Chopped: return "切碎";
     case State::Cooked: return "熟";
+    case State::Pureed: return "已搅拌";
     case State::Burnt: return "烧焦";
     }
     return "";
 }
 
 std::string itemIcon(const Item& item) {
-    if (item.kind == ItemKind::Ingredient) return std::string(1, ingredientIcon(item.ingredient));
+    if (item.kind == ItemKind::Ingredient) return ingredientIcon(item.ingredient);
     std::string icons = "[";
     for (const auto& ingredient : item.plate.ingredients) {
         if (icons.size() > 1) icons += ' ';
@@ -74,10 +81,14 @@ std::string itemIcon(const Item& item) {
 }
 
 std::string describe(const KitchenWorld& world, const Item& item) {
-    if (item.kind == ItemKind::Ingredient)
+    if (item.kind == ItemKind::Ingredient) {
+        if (item.ingredient.state == State::Pureed) return "番茄泥";
         return std::string(stateName(item.ingredient.state)) + " " + ingredientName(item.ingredient.type);
+    }
     const std::string dish = world.dishName(item.plate);
     if (!dish.empty()) return dish;
+    if (item.plate.ingredients.size() == 1 && item.plate.ingredients.front().state == State::Pureed)
+        return "番茄泥（已装盘）";
     if (item.plate.ingredients.empty()) return "Empty plate";
     return "Plate in progress";
 }
@@ -87,6 +98,7 @@ const char* stationName(const StationConfig& config) {
     case StationType::Supply: return config.supply == Ingredient::Tomato ? "番茄" :
                                     config.supply == Ingredient::Lettuce ? "生菜" : "牛肉";
     case StationType::Counter: return "台面";
+    case StationType::Blender: return "搅拌台";
     case StationType::Chop: return "切配";
     case StationType::Heat: return "加热";
     case StationType::Plate: return "装盘";
@@ -102,6 +114,7 @@ Color4F stationColor(const StationConfig& config) {
         if (config.supply == Ingredient::Tomato) return Color4F(0.84f, 0.29f, 0.20f, 1);
         if (config.supply == Ingredient::Lettuce) return Color4F(0.30f, 0.59f, 0.32f, 1);
         return Color4F(0.53f, 0.35f, 0.49f, 1);
+    case StationType::Blender: return Color4F(0.30f, 0.43f, 0.67f, 1);
     case StationType::Chop: return Color4F(0.72f, 0.48f, 0.22f, 1);
     case StationType::Heat: return Color4F(0.90f, 0.37f, 0.16f, 1);
     case StationType::Plate: return Color4F(0.97f, 0.79f, 0.37f, 1);
@@ -114,6 +127,8 @@ Color4F stationColor(const StationConfig& config) {
 const char* stageName(Process process) {
     switch (process) {
     case Process::Waiting: return "待加工";
+    case Process::Blending: return "搅拌中";
+    case Process::Blended: return "已完成";
     case Process::Chopping: return "切配中";
     case Process::Chopped: return "已切好";
     case Process::Heating: return "加热中";
@@ -273,6 +288,15 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
     if (target) {
         handText += std::string("     E：") + stationName(target->config());
         if (const auto* item = target->item()) handText += "  |  " + describe(world, *item);
+        if (target->config().type == StationType::Blender) {
+            switch (target->process()) {
+            case Process::Idle: handText += "  |  放入切好的番茄"; break;
+            case Process::Waiting: handText += "  |  按 E 开始搅拌"; break;
+            case Process::Blending: handText += "  |  搅拌中"; break;
+            case Process::Blended: handText += "  |  按 E 取出番茄泥"; break;
+            default: break;
+            }
+        }
         if (target->process() == Process::Cooked) handText += "  |  注意焦糊";
     }
     if (!hud.feedback.empty()) handText += "     |     " + hud.feedback;
@@ -289,6 +313,7 @@ const char* kitchenHint(Hint hint) {
     case Hint::Placed: return "已放下。";
     case Hint::UnsupportedItem: return "这个工位无法加工该物品。";
     case Hint::Started: return "开始加工。";
+    case Hint::ChopTomatoFirst: return "请先切配番茄。";
     case Hint::Busy: return "加工尚未完成。";
     case Hint::PlateCreated: return "空盘已放到装盘台。";
     case Hint::NeedsPlate: return "需要先拿起餐盘。";

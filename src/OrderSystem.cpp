@@ -27,7 +27,8 @@ KitchenConfig makeHomeKitchen() {
         {3, S::Supply, {6, 7}, I::Meat}, {4, S::Chop, {8, 7}},
         {5, S::Heat, {10, 7}}, {6, S::Plate, {12, 7}},
         {7, S::Serve, {13, 4}}, {8, S::Trash, {2, 2}},
-        {9, S::Counter, {6, 4}}, {10, S::Counter, {7, 4}}
+        {9, S::Counter, {6, 4}}, {10, S::Counter, {7, 4}},
+        {11, S::Blender, {9, 4}}
     };
     return kitchen;
 }
@@ -119,6 +120,10 @@ bool RecipeBook::canAppend(const PlateData& plate, const IngredientData& ingredi
     if (ingredient.state == State::Burnt) {
         return false;
     }
+
+    // A single serving of puree can be plated independently of active recipes.
+    if (plate.ingredients.empty() && ingredient.type == Ingredient::Tomato &&
+        ingredient.state == State::Pureed) return true;
 
     PlateData candidate = plate;
     candidate.ingredients.push_back(ingredient);

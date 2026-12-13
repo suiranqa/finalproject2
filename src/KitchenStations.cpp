@@ -98,6 +98,39 @@ private:
     ProcessingTimes times_;
 };
 
+class Blender final : public ProcessingStation {
+public:
+    Blender(const StationConfig& config, const ProcessingTimes& times)
+        : ProcessingStation(config), blendTime_(times.tomatoBlend) {}
+
+    InteractionResult interact(std::unique_ptr<Item>& held, const KitchenRules&) override {
+        if (process_ == Process::Blending) return reject(Hint::Busy);
+        if (held) {
+            if (item_) return reject(Hint::Occupied);
+            if (held->kind != ItemKind::Ingredient || held->ingredient.type != Ingredient::Tomato)
+                return reject(Hint::UnsupportedItem);
+            if (held->ingredient.state == State::Raw) return reject(Hint::ChopTomatoFirst);
+            if (held->ingredient.state != State::Chopped) return reject(Hint::UnsupportedItem);
+            item_ = std::move(held);
+            process_ = Process::Waiting;
+            return ok(Hint::Placed);
+        }
+        if (!item_) return reject(Hint::NoItem);
+        if (process_ == Process::Blended) return take(held);
+        start(Process::Blending, blendTime_);
+        return ok(Hint::Started);
+    }
+
+    void update(float dt) override {
+        if (process_ == Process::Blending && advance(dt)) {
+            item_->ingredient.state = State::Pureed;
+            process_ = Process::Blended;
+        }
+    }
+private:
+    float blendTime_;
+};
+
 class Heat final : public ProcessingStation {
 public:
     Heat(const StationConfig& config, const ProcessingTimes& times)
@@ -201,6 +234,7 @@ std::unique_ptr<Station> makeStation(const StationConfig& config, const Processi
     case StationType::Supply: return std::unique_ptr<Station>(new Supply(config));
     case StationType::Counter: return std::unique_ptr<Station>(new Counter(config));
     case StationType::Chop: return std::unique_ptr<Station>(new Chop(config, times));
+    case StationType::Blender: return std::unique_ptr<Station>(new Blender(config, times));
     case StationType::Heat: return std::unique_ptr<Station>(new Heat(config, times));
     case StationType::Plate: return std::unique_ptr<Station>(new Plating(config));
     case StationType::Serve: return std::unique_ptr<Station>(new Serve(config));
