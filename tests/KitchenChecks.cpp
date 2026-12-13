@@ -215,6 +215,74 @@ void chop(KitchenWorld& world, int supply, float seconds) {
     check(world.handleInteract().hint == Hint::PickedUp, "take chopped ingredient");
 }
 
+void blenderFlow() {
+    auto home = makeDefaultLevels().front();
+    OrderSession session;
+    std::string error;
+    home.kitchen.times.tomatoBlend = 0.0f;
+    check(!session.start(home, error), "reject zero blend duration");
+    home.kitchen.times.tomatoBlend = 2.5f;
+    check(session.start(home, error), "start home kitchen with blender");
+    auto& world = session.world();
+    const int blender = 11;
+    const auto& mixer = station(world, blender);
+    for (const auto& entry : world.stations()) approach(world, entry->config().id);
+    act(world, blender, Hint::NoItem);
+    act(world, 1, Hint::PickedUp);
+    const auto* tomato = world.player().held();
+    act(world, blender, Hint::ChopTomatoFirst);
+    check(world.player().held() == tomato && !mixer.item(), "raw tomato stays in hand");
+    act(world, 8, Hint::Discarded);
+    chop(world, 2, home.kitchen.times.lettuceChop);
+    act(world, blender, Hint::UnsupportedItem);
+    act(world, 8, Hint::Discarded);
+
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 1, home.kitchen.times.tomatoChop);
+    act(world, blender, Hint::Placed);
+    session.update(4.0f);
+    check(mixer.process() == Process::Waiting && mixer.progress() == 0.0f,
+          "placing a tomato waits for a separate start");
+    act(world, 1, Hint::PickedUp);
+    act(world, blender, Hint::Occupied);
+    act(world, 8, Hint::Discarded);
+    act(world, blender, Hint::Started);
+    session.update(1.25f);
+    check(world.handleInteract().hint == Hint::Busy && !world.player().held(),
+          "cannot remove a tomato while blending");
+    session.pause();
+    session.update(5.0f);
+    check(mixer.process() == Process::Blending && mixer.progress() == 0.5f,
+          "pause freezes blender progress");
+    session.resume();
+    session.update(1.25f);
+    check(mixer.process() == Process::Blended && mixer.progress() == 1.0f,
+          "blend finishes at configured duration");
+    session.update(6.0f);
+    act(world, blender, Hint::PickedUp);
+    check(!mixer.item() && mixer.process() == Process::Idle && mixer.progress() == 0.0f,
+          "pickup clears the blender");
+    act(world, blender, Hint::UnsupportedItem);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    const auto& contents = world.player().held()->plate.ingredients;
+    check(contents.size() == 1 && contents.front().type == Ingredient::Tomato &&
+          contents.front().state == State::Pureed && contents.front().wasChopped,
+          "plating preserves puree and its preparation history");
+    check(!session.recipes().canAppend(world.player().held()->plate,
+          {Ingredient::Lettuce, State::Chopped, true}), "puree cannot substitute for salad tomato");
+    act(world, 8, Hint::Discarded);
+
+    chop(world, 1, home.kitchen.times.tomatoChop);
+    act(world, blender, Hint::Placed);
+    act(world, blender, Hint::Started);
+    session.update(1.0f);
+    check(session.start(home, error), "restart during blending");
+    const auto& fresh = station(world, blender);
+    check(!fresh.item() && fresh.process() == Process::Idle && fresh.progress() == 0.0f,
+          "restart clears blender contents and timer");
+}
+
 void serveDemoRecipes() {
     for (bool island : {false, true}) {
         auto world = kitchen(island);
@@ -447,6 +515,7 @@ int main() {
     try {
         mapsAndMovement();
         transferAndProcessing();
+        blenderFlow();
         serveDemoRecipes();
         callbacksAndInput();
         lifecycleChecks();
