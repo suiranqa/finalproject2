@@ -17,7 +17,7 @@ constexpr float Reach = 64.0f;
 struct GridPoint { int x; int y; };
 struct Position { float x; float y; };
 enum class Ingredient { Tomato, Lettuce, Meat };
-enum class State { Raw, Chopped, Cooked, Burnt };
+enum class State { Raw, Chopped, Cooked, Burnt, Pureed };
 struct IngredientData { Ingredient type; State state; bool wasChopped; };
 struct PlateData { std::vector<IngredientData> ingredients; };
 enum class ItemKind { Ingredient, Plate };
@@ -38,12 +38,12 @@ enum class Hint {
     NoTarget, NoItem, HandsFull, Occupied, PickedUp, Placed, UnsupportedItem, Started,
     Busy, PlateCreated, NeedsPlate, FullPlate, IngredientRejected, Added, Discarded,
     Submitted, InvalidDish, NoMatchingOrder, NotRunning, Burnt, IncompleteDish,
-    RulesUnavailable, SubmissionUnavailable
+    RulesUnavailable, SubmissionUnavailable, ChopTomatoFirst
 };
 struct InteractionResult { bool success; Hint hint; };
 enum class Direction { Up, Down, Left, Right };
-enum class StationType { Supply, Counter, Chop, Heat, Plate, Serve, Trash };
-enum class Process { Idle, Waiting, Chopping, Chopped, Heating, Cooked, Burnt };
+enum class StationType { Supply, Counter, Chop, Heat, Plate, Serve, Trash, Blender };
+enum class Process { Idle, Waiting, Chopping, Chopped, Heating, Cooked, Burnt, Blending, Blended };
 
 struct StationConfig {
     int id;
@@ -60,6 +60,7 @@ struct ProcessingTimes {
     float meatChop = 3.0f;
     float meatHeat = 5.0f;
     float meatBurn = 4.0f;
+    float tomatoBlend = 3.0f;
 };
 
 // B can populate this kitchen portion of its LevelConfig without depending on the renderer.
