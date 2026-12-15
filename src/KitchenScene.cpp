@@ -123,7 +123,7 @@ void KitchenScene::showInstructions() {
     view_->setVisible(false);
     addBackdrop("玩法说明", "按照活动订单卡片制作菜品并及时出餐");
     const Size size = Director::getInstance()->getVisibleSize();
-    auto instructions = makeLabel("WASD / 方向键：移动并面向工位\nE：与高亮工位交互\nEsc 或右上角按钮：暂停 / 继续\nR：重新开始本关\n\n食材需按订单要求加工后再装盘。\n完成菜品后送到出餐口，订单过期前交单。", 17);
+    auto instructions = makeLabel("WASD / 方向键：移动并面向工位\nE：与高亮工位交互\nEsc 或右上角按钮：暂停 / 继续\nR：重新开始本关     Ctrl+F11：全屏 / 窗口\n\n食材需按订单要求加工后再装盘。\n完成菜品后送到出餐口，订单过期前交单。", 17);
     instructions->setDimensions(size.width * 0.58f, 190);
     instructions->setAlignment(TextHAlignment::CENTER);
     instructions->setPosition(size.width * 0.5f, size.height * 0.48f);
@@ -267,6 +267,19 @@ void KitchenScene::returnToLevelSelect() {
     showLevelSelect();
 }
 
+void KitchenScene::toggleFullscreen() {
+    auto* view = static_cast<GLViewImpl*>(Director::getInstance()->getOpenGLView());
+    if (!view) return;
+    if (view->isFullscreen()) {
+        const int width = windowedWidth_ > 0 ? windowedWidth_ : 1280;
+        const int height = windowedHeight_ > 0 ? windowedHeight_ : 720;
+        view->setWindowed(width, height);
+    } else {
+        glfwGetWindowSize(view->getWindow(), &windowedWidth_, &windowedHeight_);
+        view->setFullscreen();
+    }
+}
+
 KitchenHudData KitchenScene::makeHudData() const {
     KitchenHudData hud;
     hud.levelName = session_.level().name;
@@ -294,6 +307,10 @@ bool KitchenScene::windowFocused() const {
 
 void KitchenScene::press(Key key) {
     if (!windowFocused() || !pressed_.insert(key).second) return;
+    if (key == Key::KEY_F11 && pressed_.count(Key::KEY_CTRL)) {
+        toggleFullscreen();
+        return;
+    }
     if (screen_ == Screen::MainMenu) {
         if (key == Key::KEY_ENTER || key == Key::KEY_KP_ENTER || key == Key::KEY_SPACE) showLevelSelect();
         return;
@@ -342,7 +359,11 @@ void KitchenScene::update(float dt) {
         session_.update(dt);
         kitchen::InteractionResult result;
         if (session_.world().takeInteraction(result)) {
-            feedback_ = kitchenHint(result.hint);
+            const int comboReward = session_.takeComboReward();
+            feedback_ = comboReward > 0
+                ? "连续出餐 " + std::to_string(session_.comboStreak()) + " 单！+" +
+                    std::to_string(comboReward) + " 分"
+                : kitchenHint(result.hint);
             feedbackRemaining_ = 2.5f;
         }
         feedbackRemaining_ = std::max(0.0f, feedbackRemaining_ - dt);

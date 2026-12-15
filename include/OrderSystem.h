@@ -108,6 +108,9 @@ public:
     int expiredOrderCount() const { return orders_.expiredCount(); }
     int successfulOrderCount() const { return successfulOrderCount_; }
     int score() const { return score_; }
+    int comboStreak() const { return comboStreak_; }
+    int comboBonusScore() const { return comboBonusScore_; }
+    int takeComboReward();
     bool reachedTarget() const { return score_ >= level_.targetScore; }
     float remainingSeconds() const { return remainingSeconds_; }
     SessionState state() const { return state_; }
@@ -122,6 +125,9 @@ private:
     LevelConfig level_;
     int score_ = 0;
     int successfulOrderCount_ = 0;
+    int comboStreak_ = 0;
+    int comboBonusScore_ = 0;
+    int pendingComboReward_ = 0;
     float remainingSeconds_ = 0.0f;
     SessionState state_ = SessionState::NotStarted;
 };

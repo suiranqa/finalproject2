@@ -1,16 +1,18 @@
 # 限时餐厅初始工程
 
-本分支交付成员 A 的厨房操作、地图运行和表现。演示使用代码绘制的角色、工位和食材标记，以及系统字体。当前包含两张需求文档中的联调布局，可完整操作三道菜。
+本文记录成员 A 的厨房操作、地图运行和表现，以及后续联调接口。演示使用代码绘制的角色、工位和食材标记，以及系统字体。当前集成版本包含两张厨房布局和四道菜；番茄泥菜谱及连击计分由成员 B 接入，搅拌台由成员 A 实现。
 
 ## Windows 图形版
 
-准备 Visual Studio 的 C++ 桌面开发工作负载、Windows SDK、CMake，以及带有 external 依赖的完整 Cocos2d-x 4.0 SDK。推荐使用与课程 SDK 匹配的 VS 和目标架构。以下命令示例使用 VS 2019 和 Win32，SDK 路径换成本机的目录。命令在本文件所在目录执行。
+准备 Visual Studio 的 C++ 桌面开发工作负载、Windows SDK、CMake，以及带有 external 依赖的完整 Cocos2d-x 4.0 SDK。以下 Release 示例使用 VS 2026、Win32；SDK 路径换成本机目录。
 
 ```powershell
-cmake -S . -B build-game -G "Visual Studio 16 2019" -A Win32 -DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0
-cmake --build build-game --config Debug --target TimedKitchen
-Get-ChildItem build-game -Recurse -Filter TimedKitchen.exe | Select-Object -First 1 | ForEach-Object { & $_.FullName }
+cmake -S . -B build-game -G "Visual Studio 18 2026" -A Win32 -T host=x64 -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0"
+cmake --build build-game --config Release --target TimedKitchen -- /m:1 /nr:false
+.\build-game\bin\TimedKitchen\Release\TimedKitchen.exe
 ```
+
+程序以 16:9 计算初始窗口尺寸，窗口可拖动缩放；设计分辨率为 1280×720，并使用 `SHOW_ALL`。按 `Ctrl+F11` 在全屏与窗口模式间切换。
 
 ## 不依赖引擎的逻辑测试
 
@@ -41,7 +43,7 @@ Pop-Location
 | T09、T21 | 在两张图上走到各工位，用两种装料顺序完成沙拉，也验证煎肉和番茄肉拼盘。 |
 | T17、T18、T20、T25、T28 | 验证无游戏时间时加工冻结、清除待处理输入、厨房重开、按住 E 不重复、失败回调保留餐盘。 |
 
-自动验收入口为 `kitchen_acceptance`，代码见 [KitchenChecks.cpp](tests/KitchenChecks.cpp)。联合用例表中记录的是厨房侧结果。正式订单倒计时、关卡结算、第二台电脑打包验收由双方联调确认。
+自动验收入口为 `kitchen_acceptance`，代码见 [KitchenChecks.cpp](tests/KitchenChecks.cpp)。当前测试包含厨房移动/加工、搅拌台暂停与重开，以及订单会话、番茄泥菜谱、连击计分和订单超时/生成边界。CTest 中共 1 项，最终检查通过 1/1。模型自动验收不等同于完整 GUI 手动验收；第二台电脑干净构建仍待双方确认。
 
 2026-12-07，Codex 在 Windows 上对本分支运行了 MinGW C++11 与 MSVC Win32 Release 验收，两个环境均通过。Cocos2d-x 4.0 图形版生成并启动到窗口，链接时报告 `LNK4098`。项目基线为 `0eeabf0`，本次测试对应此提交中的厨房代码。
 
@@ -61,4 +63,12 @@ Pop-Location
 | 到时帧 | 取更新前剩余秒数作为最后步长，处理订单到期且不在终点生成订单。用 world.finish(剩余秒数) 替代该帧的 world.update，清空场景按键后记录一次结果。即使恰好按 E 也不会提交。 |
 | 退出 | 在 OrderSession::stop() 中调用 world.stop() 释放回调，移除场景监听和定时器。仅 reset() 会保留本局规则，跨会话应先 stop() 再加载和绑定。 |
 
-新增厨房侧验收见 tests/KitchenChecks.cpp 的 lifecycleChecks。两图交替 10 轮，检查切配与加热同时暂停 10 秒、焦化倒计时冻结、恢复无积压动作、失焦取消交单、最后一帧不提交、重开清空和退出解绑。以上为模型测试，未覆盖真实窗口监听、订单时钟、菜单和结果页。合入订单分支时保留该分支的 KitchenScene.cpp。
+新增厨房侧验收见 tests/KitchenChecks.cpp 的 lifecycleChecks。两图交替 10 轮，检查切配与加热同时暂停 10 秒、焦化倒计时冻结、恢复无积压动作、失焦取消交单、最后一帧不提交、重开清空和退出解绑。以上为模型测试，不覆盖真实窗口监听。订单会话与界面流程由成员 B 维护。
+
+## 12 月 15 日搅拌台和加分项集成记录（A+B）
+
+- A 的 `feature/kitchen-blender` 提交 `7982a48`（搅拌台与番茄泥状态）、`14f82bb`（加工和家用厨房地图）及 `f47257f`（搅拌台验收）已通过合并提交 `1cc20a9` 合入本地 `feature/orders-flow`。这些提交尚未推送。
+- A 负责的厨房侧提供 `State::Pureed`、`StationType::Blender`、搅拌加工状态、家用厨房工位与对应模型测试。搅拌台仅接受切好的番茄，完成后将状态置为 `Pureed`；加工时暂停冻结，重新加载关卡会清空工位。
+- B 负责在 `RecipeBook` 中定义番茄泥浓汤（单份番茄泥，70 分，订单 60 秒），并将它加入家用厨房订单序列；岛屿厨房不生成该订单。原有三道菜的规则和基础分保持不变。
+- B 负责的连续交付奖励在 `OrderSession` 中累计：第 3、6、9……单各奖励 20 分；错交或任意订单超时清零；暂停保留；重开/换关清零。奖励计入 `score()`，HUD 与结算均读取该总分。出餐处理先更新订单时钟，再处理厨房交互，已覆盖同帧订单超时的边界用例。
+- 用户已人工检查窗口大小、全屏切换和主要界面显示。完整 GUI 流程以及另一台电脑干净构建仍应按课程验收表记录。

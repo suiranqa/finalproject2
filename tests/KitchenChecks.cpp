@@ -87,7 +87,12 @@ void approach(KitchenWorld& world, int id) {
 
 void act(KitchenWorld& world, int id, Hint expected) {
     approach(world, id);
-    check(world.handleInteract().hint == expected, "unexpected station interaction result");
+    const Hint actual = world.handleInteract().hint;
+    if (actual != expected) {
+        throw std::runtime_error("station " + std::to_string(id) + " expected hint " +
+                                 std::to_string(static_cast<int>(expected)) + " but got " +
+                                 std::to_string(static_cast<int>(actual)));
+    }
 }
 
 KitchenWorld kitchen(bool island, KitchenRules rules = demoRules()) {
@@ -509,6 +514,216 @@ void orderSessionFlow() {
     session.stop();
 }
 
+void prepareSalad(OrderSession& session) {
+    KitchenWorld& world = session.world();
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 1, session.level().kitchen.times.tomatoChop);
+    act(world, 6, Hint::Added);
+    chop(world, 2, session.level().kitchen.times.lettuceChop);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+}
+
+void serveSalad(OrderSession& session) {
+    prepareSalad(session);
+    KitchenWorld& world = session.world();
+    act(world, 7, Hint::Submitted);
+}
+
+LevelConfig comboTestLevel() {
+    LevelConfig level = makeDefaultLevels().front();
+    level.durationSeconds = 600.0f;
+    level.initialOrders = {"salad"};
+    level.repeatingOrderSequence = {"salad"};
+    level.orderSpawnInterval = 0.1f;
+    level.maxActiveOrders = 3;
+    return level;
+}
+
+void pureeRecipeFlow() {
+    RecipeBook recipes;
+    const Recipe* pureeRecipe = recipes.find("tomato_puree_soup");
+    check(pureeRecipe && pureeRecipe->score == 70 && pureeRecipe->orderDuration == 60.0f,
+          "tomato puree recipe uses the agreed values");
+    PlateData pureePlate{{{Ingredient::Tomato, State::Pureed, true}}};
+    PlateData choppedPlate{{{Ingredient::Tomato, State::Chopped, true}}};
+    PlateData rawPlate{{{Ingredient::Tomato, State::Raw, false}}};
+    check(recipes.identify(pureePlate) == pureeRecipe, "pureed tomato identifies the new recipe");
+    check(!recipes.identify(choppedPlate), "chopped tomato cannot substitute for puree");
+    check(!recipes.identify(rawPlate) &&
+          !recipes.canAppend(PlateData{}, rawPlate.ingredients.front()),
+          "raw tomato cannot identify or be plated as puree soup");
+
+    LevelConfig home = makeDefaultLevels().front();
+    const LevelConfig island = makeDefaultLevels()[1];
+    check(std::find(island.initialOrders.begin(), island.initialOrders.end(), "tomato_puree_soup") == island.initialOrders.end() &&
+          std::find(island.repeatingOrderSequence.begin(), island.repeatingOrderSequence.end(),
+                    "tomato_puree_soup") == island.repeatingOrderSequence.end(),
+          "map without a blender cannot generate puree orders");
+    OrderSession session;
+    std::string error;
+    check(session.start(home, error), error.c_str());
+    KitchenWorld& world = session.world();
+    check(session.activeOrders().size() == 3 &&
+          session.activeOrders()[2].recipeId == "tomato_puree_soup",
+          "home kitchen starts with the puree order");
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 1, home.kitchen.times.tomatoChop);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    const Item* choppedDish = world.player().held();
+    act(world, 7, Hint::IncompleteDish);
+    check(world.player().held() == choppedDish && session.score() == 0 &&
+          session.activeOrders().size() == 3,
+          "chopped tomato does not fulfill puree order or consume the plate");
+    act(world, 8, Hint::Discarded);
+
+    act(world, 6, Hint::PlateCreated);
+    chop(world, 1, home.kitchen.times.tomatoChop);
+    act(world, 11, Hint::Placed);
+    act(world, 11, Hint::Started);
+    session.update(home.kitchen.times.tomatoBlend);
+    check(station(world, 11).process() == Process::Blended, "session advances blender to puree");
+    act(world, 11, Hint::PickedUp);
+    act(world, 6, Hint::Added);
+    act(world, 6, Hint::PickedUp);
+    const int before = session.score();
+    act(world, 7, Hint::Submitted);
+    check(session.score() == before + 70 && session.successfulOrderCount() == 1,
+          "puree order is submitted and scored once");
+    check(session.activeOrders().size() == 2, "puree submission removes only its matching order");
+}
+
+void orderManagerBoundaries() {
+    RecipeBook recipes;
+    OrderManager orders;
+    std::string error;
+    check(orders.reset({}, {"salad"}, 10.0f, 3, recipes, error), error.c_str());
+    orders.update(9.99f, recipes);
+    check(orders.activeOrders().empty(), "no repeating order appears before its interval");
+    orders.update(0.01f, recipes, true);
+    check(orders.activeOrders().empty(), "no order spawns at the level end timestamp");
+
+    check(orders.reset({}, {"salad"}, 10.0f, 3, recipes, error), error.c_str());
+    orders.update(10.0f, recipes);
+    check(orders.activeOrders().size() == 1, "order appears at an ordinary spawn boundary");
+
+    check(orders.reset({"salad"}, {"salad"}, 60.0f, 1, recipes, error), error.c_str());
+    orders.update(60.0f, recipes);
+    check(orders.expiredCount() == 1 && orders.activeOrders().size() == 1 &&
+          orders.activeOrders().front().id == 2,
+          "expiration at a spawn boundary removes the old order before spawning the next");
+}
+
+void comboFlow() {
+    const LevelConfig level = comboTestLevel();
+    OrderSession session;
+    std::string error;
+    check(session.start(level, error), error.c_str());
+    for (int i = 0; i < 2; ++i) {
+        serveSalad(session);
+        session.update(0.1f);
+        check(session.takeComboReward() == 0, "first two deliveries have no combo reward");
+    }
+    serveSalad(session);
+    check(session.comboStreak() == 3 && session.score() == 200 &&
+          session.comboBonusScore() == 20 && session.takeComboReward() == 20,
+          "third correct delivery earns one 20 point bonus");
+    check(session.takeComboReward() == 0 && session.score() == 200,
+          "one combo milestone cannot be displayed or scored twice");
+
+    for (int i = 3; i < 6; ++i) {
+        session.update(0.1f);
+        serveSalad(session);
+        if (i < 5) check(session.takeComboReward() == 0, "fourth and fifth deliveries do not reward");
+    }
+    check(session.comboStreak() == 6 && session.score() == 400 &&
+          session.comboBonusScore() == 40 && session.takeComboReward() == 20,
+          "six consecutive deliveries accumulate 40 bonus points");
+
+    for (int i = 6; i < 9; ++i) {
+        session.update(0.1f);
+        serveSalad(session);
+        if (i < 8) check(session.takeComboReward() == 0, "seventh and eighth deliveries do not reward");
+    }
+    check(session.comboStreak() == 9 && session.score() == 600 &&
+          session.comboBonusScore() == 60 && session.takeComboReward() == 20,
+          "ninth delivery accumulates 60 bonus points");
+
+    session.pause();
+    session.resume();
+    check(session.comboStreak() == 9 && session.comboBonusScore() == 60,
+          "pause and resume preserve the combo");
+    check(session.start(level, error) && session.comboStreak() == 0 &&
+          session.comboBonusScore() == 0 && session.score() == 0,
+          "restart clears combo and total score");
+    check(session.start(makeDefaultLevels()[1], error) && session.comboStreak() == 0 &&
+          session.comboBonusScore() == 0, "switching level clears the combo");
+
+    check(session.start(level, error), error.c_str());
+    serveSalad(session);
+    session.update(0.1f);
+    serveSalad(session);
+    check(session.comboStreak() == 2, "two correct orders establish a streak");
+    act(session.world(), 6, Hint::PlateCreated);
+    chop(session.world(), 1, level.kitchen.times.tomatoChop);
+    act(session.world(), 6, Hint::Added);
+    act(session.world(), 6, Hint::PickedUp);
+    act(session.world(), 7, Hint::IncompleteDish);
+    check(session.comboStreak() == 0 && session.score() == 120,
+          "an incorrect delivery resets combo without awarding points");
+    act(session.world(), 8, Hint::Discarded);
+    session.update(0.1f);
+    serveSalad(session);
+    check(session.comboStreak() == 1 && session.score() == 180,
+          "correct delivery after an error starts from one");
+
+    check(session.start(level, error), error.c_str());
+    serveSalad(session);
+    session.update(0.1f);
+    serveSalad(session);
+    check(session.comboStreak() == 2, "timeout scenario establishes a streak");
+    session.update(60.1f);
+    check(session.comboStreak() == 0, "any expired order resets combo");
+    serveSalad(session);
+    check(session.comboStreak() == 1, "correct delivery after timeout starts from one");
+}
+
+void comboTimeoutDeliveryRace() {
+    LevelConfig level = makeDefaultLevels().front();
+    level.initialOrders = {"salad", "salad", "salad"};
+    level.repeatingOrderSequence.clear();
+    level.maxActiveOrders = 3;
+    OrderSession session;
+    std::string error;
+    check(session.start(level, error), error.c_str());
+    serveSalad(session);
+    serveSalad(session);
+    check(session.comboStreak() == 2 && session.score() == 120,
+          "race scenario starts at two correct deliveries");
+
+    session.update(59.95f);
+    prepareSalad(session);
+    approach(session.world(), 7);
+    session.world().setInteractPressed(true);
+    session.update(0.1f);
+    InteractionResult result;
+    check(session.world().takeInteraction(result), "same-frame delivery produces an interaction result");
+    if (result.hint != Hint::NoMatchingOrder) {
+        throw std::runtime_error("same-frame delivery expected no matching order but got hint " +
+                                 std::to_string(static_cast<int>(result.hint)));
+    }
+    if (session.expiredOrderCount() != 1 || session.comboStreak() != 0 ||
+        session.score() != 120 || session.comboBonusScore() != 0 ||
+        session.takeComboReward() != 0) {
+        throw std::runtime_error("same-frame timeout state: expired=" +
+            std::to_string(session.expiredOrderCount()) + " streak=" +
+            std::to_string(session.comboStreak()) + " score=" +
+            std::to_string(session.score()) + " bonus=" +
+            std::to_string(session.comboBonusScore()));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -520,6 +735,10 @@ int main() {
         callbacksAndInput();
         lifecycleChecks();
         orderSessionFlow();
+        pureeRecipeFlow();
+        orderManagerBoundaries();
+        comboFlow();
+        comboTimeoutDeliveryRace();
         std::cout << "All kitchen acceptance scenarios passed.\n";
         return 0;
     } catch (const std::exception& error) {

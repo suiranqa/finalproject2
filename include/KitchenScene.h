@@ -24,6 +24,7 @@ private:
     cocos2d::MenuItemLabel* makeButton(const std::string& text,
                                        const cocos2d::ccMenuCallback& callback);
     void resumeGame();
+    void toggleFullscreen();
     void returnToLevelSelect();
     KitchenHudData makeHudData() const;
     bool windowFocused() const;
@@ -45,4 +46,6 @@ private:
     int resultScore_ = 0;
     int resultSuccesses_ = 0;
     int resultExpired_ = 0;
+    int windowedWidth_ = 0;
+    int windowedHeight_ = 0;
 };

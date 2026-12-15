@@ -69,6 +69,11 @@ RecipeBook::RecipeBook() {
          {Ingredient::Meat, State::Cooked, true}},
         90, 80.0f, "番茄切碎；牛肉先切配再加热。"
     });
+    recipes_.push_back({
+        "tomato_puree_soup", "番茄泥浓汤",
+        {{Ingredient::Tomato, State::Pureed, true}},
+        70, 60.0f, "番茄先切配，再放入搅拌台加工成番茄泥并装盘。"
+    });
 }
 
 const Recipe* RecipeBook::find(const std::string& recipeId) const {
@@ -120,10 +125,6 @@ bool RecipeBook::canAppend(const PlateData& plate, const IngredientData& ingredi
     if (ingredient.state == State::Burnt) {
         return false;
     }
-
-    // A single serving of puree can be plated independently of active recipes.
-    if (plate.ingredients.empty() && ingredient.type == Ingredient::Tomato &&
-        ingredient.state == State::Pureed) return true;
 
     PlateData candidate = plate;
     candidate.ingredients.push_back(ingredient);
@@ -329,6 +330,9 @@ bool OrderSession::start(const LevelConfig& level, std::string& error) {
     orders_ = newOrders;
     score_ = 0;
     successfulOrderCount_ = 0;
+    comboStreak_ = 0;
+    comboBonusScore_ = 0;
+    pendingComboReward_ = 0;
     remainingSeconds_ = level.durationSeconds;
     state_ = SessionState::Running;
     world_.bindRules(makeRules());
@@ -363,7 +367,12 @@ void OrderSession::update(float dt) {
 
     const bool reachesLevelEnd = frameTime >= remainingSeconds_;
     const float elapsed = std::min(frameTime, remainingSeconds_);
+    const int expiredBefore = orders_.expiredCount();
     orders_.update(elapsed, recipes_, reachesLevelEnd);
+    if (orders_.expiredCount() > expiredBefore) {
+        comboStreak_ = 0;
+        pendingComboReward_ = 0;
+    }
     remainingSeconds_ = std::max(0.0f, remainingSeconds_ - elapsed);
 
     if (reachesLevelEnd) {
@@ -384,11 +393,15 @@ SubmitResult OrderSession::submit(const PlateData& plate) {
     std::string recipeId;
     const SubmitResult validation = recipes_.validate(plate, &recipeId);
     if (validation != SubmitResult::Success) {
+        comboStreak_ = 0;
+        pendingComboReward_ = 0;
         return validation;
     }
 
     const int orderId = orders_.fulfillOldest(recipeId);
     if (orderId == 0) {
+        comboStreak_ = 0;
+        pendingComboReward_ = 0;
         return SubmitResult::NoMatchingOrder;
     }
 
@@ -398,7 +411,19 @@ SubmitResult OrderSession::submit(const PlateData& plate) {
     }
     score_ += recipe->score;
     ++successfulOrderCount_;
+    ++comboStreak_;
+    if (comboStreak_ % 3 == 0) {
+        score_ += 20;
+        comboBonusScore_ += 20;
+        pendingComboReward_ += 20;
+    }
     return SubmitResult::Success;
+}
+
+int OrderSession::takeComboReward() {
+    const int reward = pendingComboReward_;
+    pendingComboReward_ = 0;
+    return reward;
 }
 
 std::vector<LevelConfig> makeDefaultLevels() {
@@ -410,8 +435,8 @@ std::vector<LevelConfig> makeDefaultLevels() {
     home.kitchen = makeHomeKitchen();
     home.durationSeconds = 180.0f;
     home.targetScore = 240;
-    home.initialOrders = {"salad", "steak"};
-    home.repeatingOrderSequence = {"salad", "steak", "tomato_meat"};
+    home.initialOrders = {"salad", "steak", "tomato_puree_soup"};
+    home.repeatingOrderSequence = {"salad", "steak", "tomato_meat", "tomato_puree_soup"};
     home.orderSpawnInterval = 18.0f;
     home.maxActiveOrders = 3;
     levels.push_back(home);
