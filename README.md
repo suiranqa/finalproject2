@@ -14,7 +14,7 @@
 
 ## 构建并运行逻辑验收
 
-需要 CMake、Ninja 和支持 C++11 的编译器。在仓库根目录运行：
+需要 CMake、Ninja 和支持 C++14 的编译器。在仓库根目录运行：
 
 ```powershell
 cmake -S . -B build-check -G Ninja -DKITCHEN_BUILD_GAME=OFF
@@ -26,10 +26,20 @@ ctest --test-dir build-check --output-on-failure
 
 ## 构建 Windows 图形游戏
 
-需要 Visual Studio C++ 桌面开发工作负载、Windows SDK、CMake 4.2 或更新版本，以及包含 `external/` 依赖的 Cocos2d-x 4.0 SDK。下面以 VS 2026、Win32 为例；请把 SDK 路径改为本机位置：
+需要 Visual Studio C++ 桌面开发工作负载、Windows SDK、CMake 4.2 或更新版本，以及包含 `external/` 依赖的 Cocos2d-x 4.0 SDK。
+
+Release 统一使用 Win32 /MD。将以下原始压缩包解压到同一个独立目录（示例 D:/deps），保留顶层目录名。勿放入游戏仓库。使用 VS 开发者命令提示符（x64_x86）在该依赖目录执行游戏仓库中的 build-deps.cmd，成功后该目录应有 freetype.lib、libjpeg.lib、libwebp.lib。切换版本时使用干净目录。CMake 会替换 SDK 中的三个导入库，Release 链接警告视为错误。
+
+- [FreeType 2.13.3](https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.zip) 用于字体，采用 FreeType License。
+- [libwebp 1.5.0](https://github.com/webmproject/libwebp/archive/refs/tags/v1.5.0.zip) 用于 WebP，采用 BSD 许可。
+- [IJG JPEG 9f](https://www.ijg.org/files/jpegsr9f.zip) 用于 JPEG，采用 IJG 许可。This software is based in part on the work of the Independent JPEG Group.
+
+运行包附带 licenses 目录。保留其中的第三方声明。
+
+下面以 VS 2026、Win32 为例，请替换本机 SDK 和依赖目录。
 
 ```powershell
-cmake -S . -B build-game -G "Visual Studio 18 2026" -A Win32 -T host=x64 -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0"
+cmake -S . -B build-game -G "Visual Studio 18 2026" -A Win32 -T host=x64 "-DKITCHEN_MD_LIBS=D:/deps" -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0"
 cmake --build build-game --config Release --target TimedKitchen -- /m:1 /nr:false
 .\build-game\bin\TimedKitchen\Release\TimedKitchen.exe
 ```
@@ -45,3 +55,9 @@ cmake --build build-game --config Release --target TimedKitchen -- /m:1 /nr:fals
 - **Ctrl+F11**：切换全屏 / 窗口模式。
 
 启动后可选择家用厨房或岛屿厨房。两关均提供原有三道菜；番茄泥浓汤只在有搅拌台的家用厨房出现，配方为一份番茄泥，基础分 70，订单时限 60 秒。制作时先把番茄放到切配台并按 E 加工，再把切好的番茄放入搅拌台，按 E 开始搅拌，完成后再按 E 取出番茄泥；空手在装盘台按 E 生成空盘，拿着加工好的番茄到装盘台按 E 装盘，最后拿到出餐口按 E 交单。生番茄不能直接放入搅拌台，未加工食材不能直接加入餐盘。目标分达成后本局仍继续，关卡时间结束才显示结算结果。
+
+## 外带订单与验收
+
+岛屿厨房开局有外带沙拉。先空手在装盘台按 E 生成餐盘，分别切好番茄和生菜并加入餐盘。拿起成品，到出餐口左侧的紫色打包台按 E，再到出餐口按 E。打包台再次按 E 可拆包。堂食交裸盘，外带交打包盒。同菜同包装按生成顺序交付，每次仅消除最早的一单。包装错误会中断连击，保留餐盘和订单，允许修正后再交。外带沿用原菜分值和时间。
+
+详见 [验收与答辩说明](ACCEPTANCE.md)。Windows 试玩包解压后运行 TimedKitchen.exe，保留同目录 DLL。
