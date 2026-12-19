@@ -615,6 +615,65 @@ void orderManagerBoundaries() {
           "expiration at a spawn boundary removes the old order before spawning the next");
 }
 
+void takeawayFlow() {
+    OrderSession session;
+    auto level = makeDefaultLevels().back();
+    std::string error;
+    check(session.start(level, error), "load island with packing");
+    auto& world = session.world();
+    for (const auto& s : world.stations()) approach(world, s->config().id);
+    act(world, 12, Hint::NeedsPlate);
+    act(world, 6, Hint::PlateCreated);
+    act(world, 6, Hint::PickedUp);
+    act(world, 12, Hint::IncompleteDish);
+    act(world, 8, Hint::Discarded);
+    prepareSalad(session);
+    act(world, 7, Hint::NeedsPacking);
+    check(!session.score() && session.activeOrders().size() == 2, "unpacked salad rejected");
+    act(world, 12, Hint::Packed);
+    session.pause();
+    session.update(61);
+    check(world.player().held()->plate.packed && session.activeOrders()[1].remaining == 60,
+          "pause preserves packaging and timer");
+    session.resume();
+    act(world, 7, Hint::Submitted);
+    check(session.score() == 60 && session.activeOrders().size() == 1 &&
+          !world.player().held(), "one takeaway delivered");
+    level.initialOrders = {"salad", "to-go/salad", "to-go/salad"};
+    level.repeatingOrderSequence.clear();
+    check(session.start(level, error), "mixed orders");
+    prepareSalad(session);
+    act(world, 12, Hint::Packed);
+    act(world, 7, Hint::Submitted);
+    check(session.activeOrders()[0].id == 1 && session.activeOrders()[1].id == 3,
+          "oldest matching packaging wins");
+    prepareSalad(session);
+    act(world, 12, Hint::Packed);
+    act(world, 7, Hint::Submitted);
+    prepareSalad(session);
+    act(world, 12, Hint::Packed);
+    act(world, 7, Hint::NeedsUnpacking);
+    check(session.comboStreak() == 0 && session.score() == 120, "wrong packaging breaks combo");
+    act(world, 12, Hint::Unpacked);
+    act(world, 7, Hint::Submitted);
+    check(session.score() == 180 && session.activeOrders().empty(), "unpack and retry");
+    level.initialOrders.clear();
+    level.repeatingOrderSequence = {"to-go/salad"};
+    level.orderSpawnInterval = 65;
+    check(session.start(level, error), "repeating takeaway");
+    session.update(65);
+    prepareSalad(session);
+    act(world, 12, Hint::Packed);
+    session.update(60);
+    act(world, 7, Hint::NoMatchingOrder);
+    check(!session.score() && world.player().held()->plate.packed, "expired order retains box");
+    level.kitchen.stations.pop_back();
+    check(!session.start(level, error), "reject missing packer");
+    level.repeatingOrderSequence = {"salad"};
+    level.orderSpawnInterval = 1e-8f;
+    check(!session.start(level, error), "reject non-progressing spawn interval");
+}
+
 void comboFlow() {
     const LevelConfig level = comboTestLevel();
     OrderSession session;
@@ -737,6 +796,7 @@ int main() {
         orderSessionFlow();
         pureeRecipeFlow();
         orderManagerBoundaries();
+        takeawayFlow();
         comboFlow();
         comboTimeoutDeliveryRace();
         std::cout << "All kitchen acceptance scenarios passed.\n";
