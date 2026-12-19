@@ -184,6 +184,7 @@ public:
             return ok(Hint::Placed);
         }
         if (!item_) return reject(Hint::NeedsPlate);
+        if (item_->plate.packed) return reject(Hint::NeedsUnpacking);
         if (item_->plate.ingredients.size() >= 2) return reject(Hint::FullPlate);
         if (!rules.canAppend) return reject(Hint::RulesUnavailable);
         if (held->ingredient.state == State::Burnt ||
@@ -192,6 +193,18 @@ public:
         item_->plate.ingredients.push_back(held->ingredient);
         held.reset();
         return ok(Hint::Added);
+    }
+};
+
+class Packing final : public Station {
+public:
+    using Station::Station;
+    InteractionResult interact(std::unique_ptr<Item>& held, const KitchenRules& rules) override {
+        if (!held || held->kind != ItemKind::Plate) return reject(Hint::NeedsPlate);
+        if (!rules.identify) return reject(Hint::RulesUnavailable);
+        if (rules.identify(held->plate).empty()) return reject(Hint::IncompleteDish);
+        held->plate.packed = !held->plate.packed;
+        return ok(held->plate.packed ? Hint::Packed : Hint::Unpacked);
     }
 };
 
@@ -206,6 +219,8 @@ public:
         case SubmitResult::Success:
             held.reset();
             return ok(Hint::Submitted);
+        case SubmitResult::NeedsPacking: return reject(Hint::NeedsPacking);
+        case SubmitResult::NeedsUnpacking: return reject(Hint::NeedsUnpacking);
         case SubmitResult::InvalidDish: return reject(Hint::InvalidDish);
         case SubmitResult::NoMatchingOrder: return reject(Hint::NoMatchingOrder);
         case SubmitResult::NotRunning: return reject(Hint::NotRunning);
@@ -237,6 +252,7 @@ std::unique_ptr<Station> makeStation(const StationConfig& config, const Processi
     case StationType::Blender: return std::unique_ptr<Station>(new Blender(config, times));
     case StationType::Heat: return std::unique_ptr<Station>(new Heat(config, times));
     case StationType::Plate: return std::unique_ptr<Station>(new Plating(config));
+    case StationType::Packing: return std::unique_ptr<Station>(new Packing(config));
     case StationType::Serve: return std::unique_ptr<Station>(new Serve(config));
     case StationType::Trash: return std::unique_ptr<Station>(new Trash(config));
     }

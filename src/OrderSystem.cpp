@@ -8,6 +8,14 @@ namespace {
 
 const float kTimeEpsilon = 0.000001f;
 
+// Level entries use "to-go/" to request a packed version of an existing dish.
+ActiveOrder decodeOrder(const std::string& key) {
+    ActiveOrder order;
+    order.takeaway = key.compare(0, 6, "to-go/") == 0;
+    order.recipeId = order.takeaway ? key.substr(6) : key;
+    return order;
+}
+
 bool sameIngredient(const IngredientData& actual, const IngredientData& required) {
     if (actual.type != required.type || actual.state != required.state) {
         return false;
@@ -44,7 +52,8 @@ KitchenConfig makeIslandKitchen() {
         {3, S::Supply, {13, 7}, I::Meat}, {4, S::Chop, {4, 7}},
         {5, S::Heat, {13, 5}}, {6, S::Plate, {10, 2}},
         {7, S::Serve, {13, 2}}, {8, S::Trash, {2, 3}},
-        {9, S::Counter, {10, 4}}, {10, S::Counter, {11, 4}}
+        {9, S::Counter, {10, 4}}, {10, S::Counter, {11, 4}},
+        {12, S::Packing, {12, 2}}
     };
     return kitchen;
 }
@@ -172,7 +181,7 @@ bool OrderManager::reset(const std::vector<std::string>& initialOrders,
         error = "Maximum active orders must be greater than zero.";
         return false;
     }
-    if (!repeatingSequence.empty() && spawnInterval <= 0.0f) {
+    if (!repeatingSequence.empty() && (!std::isfinite(spawnInterval) || spawnInterval <= kTimeEpsilon)) {
         error = "Order spawn interval must be greater than zero.";
         return false;
     }
@@ -182,13 +191,13 @@ bool OrderManager::reset(const std::vector<std::string>& initialOrders,
     }
 
     for (const std::string& id : initialOrders) {
-        if (!recipes.find(id)) {
+        if (!recipes.find(decodeOrder(id).recipeId)) {
             error = "Unknown initial recipe ID: " + id;
             return false;
         }
     }
     for (const std::string& id : repeatingSequence) {
-        if (!recipes.find(id)) {
+        if (!recipes.find(decodeOrder(id).recipeId)) {
             error = "Unknown repeating recipe ID: " + id;
             return false;
         }
@@ -205,8 +214,10 @@ bool OrderManager::reset(const std::vector<std::string>& initialOrders,
     error.clear();
 
     for (const std::string& id : initialOrders) {
-        const Recipe* recipe = recipes.find(id);
-        activeOrders_.push_back({nextOrderId_++, id, recipe->orderDuration});
+        ActiveOrder order = decodeOrder(id);
+        order.id = nextOrderId_++;
+        order.remaining = recipes.find(order.recipeId)->orderDuration;
+        activeOrders_.push_back(order);
     }
     return true;
 }
@@ -228,13 +239,16 @@ void OrderManager::trySpawn(const RecipeBook& recipes) {
         return;
     }
 
-    const std::string& recipeId = repeatingSequence_[sequencePosition_];
+    ActiveOrder order = decodeOrder(repeatingSequence_[sequencePosition_]);
+    const auto& recipeId = order.recipeId;
     const Recipe* recipe = recipes.find(recipeId);
     if (!recipe) {
         return;
     }
 
-    activeOrders_.push_back({nextOrderId_++, recipeId, recipe->orderDuration});
+    order.id = nextOrderId_++;
+    order.remaining = recipe->orderDuration;
+    activeOrders_.push_back(order);
     sequencePosition_ = (sequencePosition_ + 1) % repeatingSequence_.size();
 }
 
@@ -279,10 +293,10 @@ void OrderManager::update(float dt, const RecipeBook& recipes, bool stopSpawnsAt
     }
 }
 
-int OrderManager::fulfillOldest(const std::string& recipeId) {
+int OrderManager::fulfillOldest(const std::string& recipeId, bool packed) {
     for (std::vector<ActiveOrder>::iterator it = activeOrders_.begin();
          it != activeOrders_.end(); ++it) {
-        if (it->recipeId == recipeId && it->remaining > kTimeEpsilon) {
+        if (it->recipeId == recipeId && it->takeaway == packed && it->remaining > kTimeEpsilon) {
             const int fulfilledId = it->id;
             activeOrders_.erase(it);
             return fulfilledId;
@@ -313,6 +327,15 @@ bool OrderSession::start(const LevelConfig& level, std::string& error) {
     }
     if (level.targetScore < 0) {
         error = "Target score cannot be negative.";
+        return false;
+    }
+
+    const auto isTakeaway = [](const std::string& key) { return decodeOrder(key).takeaway; };
+    if ((std::any_of(level.initialOrders.begin(), level.initialOrders.end(), isTakeaway) ||
+         std::any_of(level.repeatingOrderSequence.begin(), level.repeatingOrderSequence.end(), isTakeaway)) &&
+        std::none_of(level.kitchen.stations.begin(), level.kitchen.stations.end(),
+                     [](const StationConfig& s) { return s.type == StationType::Packing; })) {
+        error = "Takeaway orders require a packing station.";
         return false;
     }
 
@@ -398,10 +421,14 @@ SubmitResult OrderSession::submit(const PlateData& plate) {
         return validation;
     }
 
-    const int orderId = orders_.fulfillOldest(recipeId);
+    const int orderId = orders_.fulfillOldest(recipeId, plate.packed);
     if (orderId == 0) {
         comboStreak_ = 0;
         pendingComboReward_ = 0;
+        for (const auto& order : orders_.activeOrders()) {
+            if (order.recipeId == recipeId)
+                return plate.packed ? SubmitResult::NeedsUnpacking : SubmitResult::NeedsPacking;
+        }
         return SubmitResult::NoMatchingOrder;
     }
 
@@ -447,8 +474,8 @@ std::vector<LevelConfig> makeDefaultLevels() {
     island.kitchen = makeIslandKitchen();
     island.durationSeconds = 210.0f;
     island.targetScore = 330;
-    island.initialOrders = {"tomato_meat", "salad"};
-    island.repeatingOrderSequence = {"tomato_meat", "salad", "tomato_meat", "steak"};
+    island.initialOrders = {"tomato_meat", "to-go/salad"};
+    island.repeatingOrderSequence = {"tomato_meat", "salad", "to-go/steak", "to-go/salad"};
     island.orderSpawnInterval = 15.0f;
     island.maxActiveOrders = 3;
     levels.push_back(island);

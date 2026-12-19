@@ -1,4 +1,6 @@
 #include "KitchenView.h"
+#include <cmath>
+#include <algorithm>
 
 using namespace cocos2d;
 using namespace kitchen;
@@ -72,6 +74,7 @@ const char* stateName(State state) {
 
 std::string itemIcon(const Item& item) {
     if (item.kind == ItemKind::Ingredient) return ingredientIcon(item.ingredient);
+    if (item.plate.packed) return "外带盒";
     std::string icons = "[";
     for (const auto& ingredient : item.plate.ingredients) {
         if (icons.size() > 1) icons += ' ';
@@ -86,11 +89,11 @@ std::string describe(const KitchenWorld& world, const Item& item) {
         return std::string(stateName(item.ingredient.state)) + " " + ingredientName(item.ingredient.type);
     }
     const std::string dish = world.dishName(item.plate);
-    if (!dish.empty()) return dish;
+    if (!dish.empty()) return item.plate.packed ? "已打包·" + dish : dish;
     if (item.plate.ingredients.size() == 1 && item.plate.ingredients.front().state == State::Pureed)
         return "番茄泥（已装盘）";
-    if (item.plate.ingredients.empty()) return "Empty plate";
-    return "Plate in progress";
+    if (item.plate.ingredients.empty()) return "空盘";
+    return "未完成的拼盘";
 }
 
 const char* stationName(const StationConfig& config) {
@@ -102,6 +105,7 @@ const char* stationName(const StationConfig& config) {
     case StationType::Chop: return "切配";
     case StationType::Heat: return "加热";
     case StationType::Plate: return "装盘";
+    case StationType::Packing: return "打包台";
     case StationType::Serve: return "出餐";
     case StationType::Trash: return "垃圾桶";
     }
@@ -118,6 +122,7 @@ Color4F stationColor(const StationConfig& config) {
     case StationType::Chop: return Color4F(0.72f, 0.48f, 0.22f, 1);
     case StationType::Heat: return Color4F(0.90f, 0.37f, 0.16f, 1);
     case StationType::Plate: return Color4F(0.97f, 0.79f, 0.37f, 1);
+    case StationType::Packing: return Color4F(0.45f, 0.29f, 0.62f, 1);
     case StationType::Serve: return Color4F(0.22f, 0.59f, 0.54f, 1);
     case StationType::Trash: return Color4F(0.38f, 0.42f, 0.43f, 1);
     default: return Color4F(0.75f, 0.58f, 0.38f, 1);
@@ -179,13 +184,15 @@ void KitchenView::configure(const KitchenWorld& world) {
     for (const auto& station : world.stations()) {
         const auto origin = corner(station->config().cell);
         auto name = label(*this, 13, origin + Vec2(32, 50));
-        name->setTextColor(Color4B::WHITE);
+        const auto type = station->config().type;
+        name->setTextColor(type == StationType::Plate || type == StationType::Counter
+                           ? Ink : Color4B::WHITE);
         name->setString(stationName(station->config()));
-        stationLabels_.push_back({name, label(*this, 11, origin + Vec2(32, 27))});
+        stationLabels_.push_back({name, label(*this, 12, origin + Vec2(32, 26))});
     }
 }
 
-void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, bool paused, bool island) {
+void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, bool paused, bool /*island*/) {
     board_->clear();
     board_->drawSolidRect(Vec2::ZERO, Vec2(1280, 720), Background);
 
@@ -209,8 +216,8 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
     // HUD header and up to three independent live-order cards.
     board_->drawSolidRect(Vec2(14, 640), Vec2(245, 711), Color4F(1.0f, 0.97f, 0.88f, 0.98f));
     board_->drawRect(Vec2(14, 640), Vec2(245, 711), Color4F(0.78f, 0.45f, 0.23f, 1));
-    change(*title_, island ? "岛屿厨房" : "家用厨房");
-    const int seconds = static_cast<int>(hud.remaining + 0.5f);
+    change(*title_, hud.levelName);
+    const int seconds = static_cast<int>(std::ceil(hud.remaining));
     change(*status_, "得分 " + std::to_string(hud.score) + " / " + std::to_string(hud.targetScore) +
                      "       剩余 " + std::to_string(seconds) + "秒" + (paused ? "   已暂停" : ""));
     if (seconds <= 20) status_->setTextColor(Color4B(188, 52, 36, 255));
@@ -235,11 +242,11 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
                          urgent ? Color4F(0.86f, 0.16f, 0.12f, 1) : Color4F(0.78f, 0.45f, 0.23f, 1));
         labels.title->setPosition(left + 10, 696);
         labels.requirements->setPosition(left + 10, 672);
-        labels.timer->setPosition(left + 10, 647);
+        labels.timer->setPosition(left + 10, 650);
         change(*labels.title, order.name);
         change(*labels.requirements, order.requirements);
         change(*labels.timer, "奖励 +" + std::to_string(order.reward) + "分     剩 " +
-                             std::to_string(static_cast<int>(order.remaining + 0.5f)) + "秒");
+                             std::to_string(static_cast<int>(std::ceil(order.remaining))) + "秒");
         labels.timer->setTextColor(urgent ? Color4B(190, 36, 28, 255) : Ink);
         labels.title->setTextColor(urgent ? Color4B(150, 34, 24, 255) : Ink);
     }
@@ -250,7 +257,9 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
         const Vec2 start = corner(station.config().cell);
         board_->drawSolidRect(start + Vec2(2, 2), start + Vec2(62, 62), stationColor(station.config()));
         board_->drawRect(start + Vec2(2, 2), start + Vec2(62, 62), Color4F(0.41f, 0.23f, 0.13f, 1));
-        board_->drawSolidCircle(start + Vec2(32, 40), 7, 0, 16, Color4F(1, 0.91f, 0.72f, 0.9f));
+        // Keep the status readable across both light and dark station colors.
+        board_->drawSolidRect(start + Vec2(5, 16), start + Vec2(59, 36),
+                              Color4F(1.0f, 0.97f, 0.88f, 0.95f));
         if (&station == target) {
             board_->drawRect(start + Vec2(1, 1), start + Vec2(63, 63), Highlight);
             board_->drawRect(start + Vec2(4, 4), start + Vec2(60, 60), Highlight);
@@ -261,8 +270,12 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
             if (*stageName(station.process())) details += std::string(" ") + stageName(station.process());
             else if (item->kind == ItemKind::Ingredient) details += std::string(" ") + stateName(item->ingredient.state);
         } else if (station.config().type == StationType::Supply) details = "可取用";
+        else if (station.config().type == StationType::Packing)
+            details = world.player().held() && world.player().held()->plate.packed ? "拆包" : "打包";
         else details = "空";
-        change(*stationLabels_[i].item, details);
+        auto& caption = *stationLabels_[i].item;
+        change(caption, details);
+        caption.setScale(52.0f / std::max(52.0f, caption.getContentSize().width));
         const auto stage = station.process();
         if (stage != Process::Idle && stage != Process::Waiting) {
             board_->drawSolidRect(start + Vec2(7, 7), start + Vec2(57, 12), Color4F(0.32f, 0.19f, 0.12f, 1));
@@ -301,10 +314,15 @@ void KitchenView::render(const KitchenWorld& world, const KitchenHudData& hud, b
     }
     if (!hud.feedback.empty()) handText += "     |     " + hud.feedback;
     change(*hands_, handText);
+    hands_->setScale(1000.0f / std::max(1000.0f, hands_->getContentSize().width));
 }
 
 const char* kitchenHint(Hint hint) {
     switch (hint) {
+    case Hint::Packed: return "已打包，送到出餐口。";
+    case Hint::Unpacked: return "已拆包，可交堂食单。";
+    case Hint::NeedsPacking: return "外带需先到紫色打包台按 E。";
+    case Hint::NeedsUnpacking: return "请到打包台按 E 拆包。";
     case Hint::NoTarget: return "请面向附近的工位。";
     case Hint::NoItem: return "这里没有物品。";
     case Hint::HandsFull: return "手上已经拿着物品。";
@@ -316,7 +334,7 @@ const char* kitchenHint(Hint hint) {
     case Hint::ChopTomatoFirst: return "请先切配番茄。";
     case Hint::Busy: return "加工尚未完成。";
     case Hint::PlateCreated: return "空盘已放到装盘台。";
-    case Hint::NeedsPlate: return "需要先拿起餐盘。";
+    case Hint::NeedsPlate: return "需餐盘，空手在装盘台按 E 取盘。";
     case Hint::FullPlate: return "餐盘已装满。";
     case Hint::IngredientRejected: return "该食材不符合菜谱要求。";
     case Hint::Added: return "食材已装盘。";

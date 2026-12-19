@@ -123,7 +123,7 @@ void KitchenScene::showInstructions() {
     view_->setVisible(false);
     addBackdrop("玩法说明", "按照活动订单卡片制作菜品并及时出餐");
     const Size size = Director::getInstance()->getVisibleSize();
-    auto instructions = makeLabel("WASD / 方向键：移动并面向工位\nE：与高亮工位交互\nEsc 或右上角按钮：暂停 / 继续\nR：重新开始本关     Ctrl+F11：全屏 / 窗口\n\n食材需按订单要求加工后再装盘。\n完成菜品后送到出餐口，订单过期前交单。", 17);
+    auto instructions = makeLabel("WASD / 方向键：移动并面向工位\nE：与高亮工位交互\nEsc 或右上角按钮：暂停 / 继续\nR：重新开始本关     Ctrl+F11：全屏 / 窗口\n\n食材需按订单要求加工后再装盘。\n外带需先在打包台按 E 打包，再按一次可拆包。", 17);
     instructions->setDimensions(size.width * 0.58f, 190);
     instructions->setAlignment(TextHAlignment::CENTER);
     instructions->setPosition(size.width * 0.5f, size.height * 0.48f);
@@ -282,7 +282,7 @@ void KitchenScene::toggleFullscreen() {
 
 KitchenHudData KitchenScene::makeHudData() const {
     KitchenHudData hud;
-    hud.levelName = session_.level().name;
+    hud.levelName = session_.level().name + "   连击 " + std::to_string(session_.comboStreak());
     hud.feedback = feedback_;
     hud.score = session_.score();
     hud.targetScore = session_.level().targetScore;
@@ -291,8 +291,9 @@ KitchenHudData KitchenScene::makeHudData() const {
         const kitchen::Recipe* recipe = session_.recipes().find(order.recipeId);
         if (!recipe) continue;
         KitchenHudOrder entry;
-        entry.name = recipe->displayName;
+        entry.name = (order.takeaway ? "外带 · " : "堂食 · ") + recipe->displayName;
         entry.requirements = requirementText(*recipe);
+        if (order.takeaway) entry.requirements += " → 打包";
         entry.remaining = order.remaining;
         entry.reward = recipe->score;
         hud.orders.push_back(entry);
@@ -356,7 +357,12 @@ void KitchenScene::update(float dt) {
         };
         session_.world().setMovement(down(Key::KEY_D, Key::KEY_RIGHT_ARROW) - down(Key::KEY_A, Key::KEY_LEFT_ARROW),
                                      down(Key::KEY_W, Key::KEY_UP_ARROW) - down(Key::KEY_S, Key::KEY_DOWN_ARROW));
+        const int expiredBefore = session_.expiredOrderCount();
         session_.update(dt);
+        if (session_.expiredOrderCount() > expiredBefore) {
+            feedback_ = "订单已过期，连击中断。";
+            feedbackRemaining_ = 2.5f;
+        }
         kitchen::InteractionResult result;
         if (session_.world().takeInteraction(result)) {
             const int comboReward = session_.takeComboReward();
