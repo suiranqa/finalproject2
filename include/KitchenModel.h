@@ -19,7 +19,7 @@ struct Position { float x; float y; };
 enum class Ingredient { Tomato, Lettuce, Meat };
 enum class State { Raw, Chopped, Cooked, Burnt, Pureed };
 struct IngredientData { Ingredient type; State state; bool wasChopped; };
-struct PlateData { std::vector<IngredientData> ingredients; };
+struct PlateData { std::vector<IngredientData> ingredients; bool packed = false; };
 enum class ItemKind { Ingredient, Plate };
 
 class Item {
@@ -32,17 +32,17 @@ public:
 };
 
 enum class SubmitResult {
-    Success, InvalidDish, NoMatchingOrder, NotRunning, NotPlate, Burnt, IncompleteDish
+    Success, InvalidDish, NoMatchingOrder, NotRunning, NotPlate, NeedsPacking, NeedsUnpacking, Burnt, IncompleteDish
 };
 enum class Hint {
     NoTarget, NoItem, HandsFull, Occupied, PickedUp, Placed, UnsupportedItem, Started,
     Busy, PlateCreated, NeedsPlate, FullPlate, IngredientRejected, Added, Discarded,
     Submitted, InvalidDish, NoMatchingOrder, NotRunning, Burnt, IncompleteDish,
-    RulesUnavailable, SubmissionUnavailable, ChopTomatoFirst
+    RulesUnavailable, SubmissionUnavailable, ChopTomatoFirst, Packed, Unpacked, NeedsPacking, NeedsUnpacking
 };
 struct InteractionResult { bool success; Hint hint; };
 enum class Direction { Up, Down, Left, Right };
-enum class StationType { Supply, Counter, Chop, Heat, Plate, Serve, Trash, Blender };
+enum class StationType { Supply, Counter, Chop, Heat, Plate, Serve, Trash, Blender, Packing };
 enum class Process { Idle, Waiting, Chopping, Chopped, Heating, Cooked, Burnt, Blending, Blended };
 
 struct StationConfig {

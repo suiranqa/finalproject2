@@ -41,6 +41,7 @@ struct ActiveOrder {
     int id = 0;
     std::string recipeId;
     float remaining = 0.0f;
+    bool takeaway = false;
 };
 
 class OrderManager {
@@ -57,7 +58,7 @@ public:
     void update(float dt, const RecipeBook& recipes, bool stopSpawnsAtEnd = false);
 
     // Removes the oldest live matching order. Returns its ID, or 0 if none matches.
-    int fulfillOldest(const std::string& recipeId);
+    int fulfillOldest(const std::string& recipeId, bool packed = false);
 
     const std::vector<ActiveOrder>& activeOrders() const { return activeOrders_; }
     int expiredCount() const { return expiredCount_; }
