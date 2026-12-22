@@ -1,14 +1,14 @@
 # 成员 B 开发进度
 
-更新日期：2026-12-15
+更新日期：2026-12-19
 对应需求：课程需求文档及双方确认的加分项分工；需求原文不在当前项目目录中，本记录不替代原始验收依据。
 工作分支：`feature/orders-flow`  
-当前本地集成提交：`1cc20a9 Merge remote-tracking branch 'origin/feature/kitchen-blender' into feature/orders-flow`
-基础代码：`origin/feature/orders-flow` 提交 `04e7151`，已合入 A 的 `feature/kitchen-blender`。
+当前集成版本：`bfd619b`，与本地记录的 origin/main 一致。
+当前版本包含厨房、搅拌台和外带功能。
 
 本文件记录成员 B 的实际实现、验证结果和未完成事项。课程需求文档及双方确认的最新分工仍是验收依据；本文件不替代它们。
 
-当前集成状态：A 的 `feature/kitchen-blender` 提交 `7982a48`、`14f82bb`、`f47257f` 已通过合并提交 `1cc20a9` 纳入本地 `feature/orders-flow`。分支包含的 A 提交与合并提交尚未推送；本次 B 功能、测试和文档修改也仍在本地工作区，未提交。
+历史集成记录：A 的搅拌台提交经 `1cc20a9` 合入订单分支，后续交付版本通过 PR #1 合入 main。
 
 ## B01–B08 完成情况
 
@@ -29,7 +29,7 @@
 - 用户已手动确认：达标后游戏继续；倒计时结束只推进有效剩余时间且不迟到交互/生成订单；暂停冻结订单、厨房和关卡时钟；重开恢复初始数据。此前也已正常制作并交单，确认分数和 HUD 正常。
 - `kitchen_acceptance` 自动测试构建并通过（1/1）。测试内包含厨房移动/加工、搅拌台原料要求/暂停/重开/装盘、原有三道菜、番茄泥订单正确匹配和错误餐盘保留、订单生成/超时边界、连击第 3/6/9 单与错交/超时/暂停/重开/换关重置，以及超时与排队交付同帧时不发奖励。
 - 测试命令：`cmake --build build-check --config Release --target kitchen_checks -- /m:1 /nr:false`；`ctest --test-dir build-check -C Release --output-on-failure`。CTest 报告 1/1 通过。
-- Windows Release 图形目标 `TimedKitchen` 已在本次最终检查中重新构建成功。链接有 `LNK4098` 警告，但 exe 正常生成。
+- Windows Release 图形目标 `TimedKitchen` 已在本次最终检查中重新构建成功。使用 /WX 链接成功，本次未报告 LNK4098。
 - 人工验证由用户确认：窗口大小、全屏切换和主要界面显示已检查。自动测试不覆盖实际窗口显示、所有图形按钮和完整手动游戏流程。
 - 尚未完成另一台电脑干净构建、最终打包清单及跨设备验收。
 
@@ -44,3 +44,9 @@
 - 成员 A 的 [DEVELOPMENT.md](DEVELOPMENT.md) 随厨房基线分支提交，主要记录 A 交付的厨房模块和双方接口约定；它不是需求文档中的完整分工总表。
 - 成员 B 的分工总表位置是需求文档第 2 节，具体开发项是第 6 节 B01–B08；阶段计划见第 10 节，联调顺序见第 11 节，验收用例见第 12 节。
 - 此分支基于 A 的 `feature/kitchen` 厨房基线建立。合并前由双方确认公共基线和目标分支。
+
+## 外带与本机最终构建
+
+A 提供 Packing 工位，负责完整菜品打包、拆包及包装状态转移。B 使用 `to-go/` 标记外带订单，堂食要求裸盘，外带要求打包盒。同菜同包装按生成顺序匹配，包装错误保留餐盘和订单，修正后可重试。
+
+本机从 README 所列官方来源获取 FreeType 2.13.3、libwebp 1.5.0、IJG JPEG 9f，使用 VS x64_x86 开发者环境运行 `build-deps.cmd` 生成 Win32 /MD 库。`KITCHEN_MD_LIBS` 在 build-game 缓存中指向 `C:/Users/18679/Downloads/timed-kitchen-md-deps`。Release exe 启动到窗口正常。用户报告手动测试暂未发现问题，已确认窗口、全屏和主要界面；跨电脑干净构建仍待验收。

@@ -4,10 +4,10 @@
 
 ## Windows 图形版
 
-准备 Visual Studio 的 C++ 桌面开发工作负载、Windows SDK、CMake，以及带有 external 依赖的完整 Cocos2d-x 4.0 SDK。以下 Release 示例使用 VS 2026、Win32；SDK 路径换成本机目录。
+准备 Visual Studio 的 C++ 桌面开发工作负载、Windows SDK、CMake，以及带有 external 依赖的完整 Cocos2d-x 4.0 SDK。以下 Release 示例使用 VS 2026、Win32。先按 README 使用 build-deps.cmd 编译 FreeType 2.13.3、libwebp 1.5.0、IJG JPEG 9f 的 /MD 库，替换依赖和 SDK 路径。
 
 ```powershell
-cmake -S . -B build-game -G "Visual Studio 18 2026" -A Win32 -T host=x64 -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0"
+cmake -S . -B build-game -G "Visual Studio 18 2026" -A Win32 -T host=x64 -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DKITCHEN_MD_LIBS=D:/deps" "-DCOCOS2DX_ROOT_PATH=D:/sdk/cocos2d-x-4.0"
 cmake --build build-game --config Release --target TimedKitchen -- /m:1 /nr:false
 .\build-game\bin\TimedKitchen\Release\TimedKitchen.exe
 ```
@@ -67,8 +67,12 @@ Pop-Location
 
 ## 12 月 15 日搅拌台和加分项集成记录（A+B）
 
-- A 的 `feature/kitchen-blender` 提交 `7982a48`（搅拌台与番茄泥状态）、`14f82bb`（加工和家用厨房地图）及 `f47257f`（搅拌台验收）已通过合并提交 `1cc20a9` 合入本地 `feature/orders-flow`。这些提交尚未推送。
+- A 的 `feature/kitchen-blender` 提交 `7982a48`（搅拌台与番茄泥状态）、`14f82bb`（加工和家用厨房地图）及 `f47257f`（搅拌台验收）已通过合并提交 `1cc20a9` 合入本地 `feature/orders-flow`。这些提交已包含在后续交付历史中。
 - A 负责的厨房侧提供 `State::Pureed`、`StationType::Blender`、搅拌加工状态、家用厨房工位与对应模型测试。搅拌台仅接受切好的番茄，完成后将状态置为 `Pureed`；加工时暂停冻结，重新加载关卡会清空工位。
 - B 负责在 `RecipeBook` 中定义番茄泥浓汤（单份番茄泥，70 分，订单 60 秒），并将它加入家用厨房订单序列；岛屿厨房不生成该订单。原有三道菜的规则和基础分保持不变。
 - B 负责的连续交付奖励在 `OrderSession` 中累计：第 3、6、9……单各奖励 20 分；错交或任意订单超时清零；暂停保留；重开/换关清零。奖励计入 `score()`，HUD 与结算均读取该总分。出餐处理先更新订单时钟，再处理厨房交互，已覆盖同帧订单超时的边界用例。
 - 用户已人工检查窗口大小、全屏切换和主要界面显示。完整 GUI 流程以及另一台电脑干净构建仍应按课程验收表记录。
+
+## 12 月 19 日交付集成记录
+
+当前 HEAD 为 bfd619b，包含 PR #1 的外带功能。A 提供 Packing 工位及包装状态转移与拆包，B 按菜谱和包装匹配订单，错误包装可保留餐盘重试。Win32 Release 使用 /MD 依赖和 /WX 链接构建成功，程序启动正常。kitchen_acceptance 通过 1/1。人工已检查窗口、全屏及主要界面，跨电脑干净构建仍待验收。
